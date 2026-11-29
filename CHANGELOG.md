@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Validate Firefox Account pairing URL schemes before entering Rust (GHSA-hrj5-67jp-wqp9).
+- Update build-only pnpm to 11.28.13 and CI Node to 24.22.3.
+
 - Record the 16 November weekly security review.
 - Backport Firefox for iOS 160 fixes for the Reader View CSP (CVE-2026-121842) and download/document filename traversal (CVE-2026-121843, CVE-2026-121841).
 - Remove the build-only sprintf-js patch now that its advisory (GHSA-hp3w-g68c-fv3c) is withdrawn.

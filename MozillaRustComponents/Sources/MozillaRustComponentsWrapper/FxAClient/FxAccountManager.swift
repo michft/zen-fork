@@ -159,9 +159,21 @@ open class FxAccountManager: @unchecked Sendable {
         scopes: [String] = [],
         completionHandler: @Sendable @MainActor @escaping (Result<URL, Error>) -> Void
     ) {
+        guard let url = URL(string: pairingUrl),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty else {
+            DispatchQueue.main.async {
+                completionHandler(.failure(FxaError.Other(message: "Invalid pairing URL")))
+            }
+            return
+        }
         fxaFsmQueue.async {
             let actualScopes = scopes.isEmpty ? self.applicationScopes : scopes
-            self.processEvent(.beginPairingFlow(pairingUrl: pairingUrl, service: "", scopes: actualScopes, entrypoint: entrypoint))
+            self.processEvent(.beginPairingFlow(pairingUrl: url.absoluteString,
+                                                service: "",
+                                                scopes: actualScopes,
+                                                entrypoint: entrypoint))
             let result: Result<URL, Error>
             if case let .authenticating(oauthUrl, _) = self.state, let url = URL(string: oauthUrl) {
                 result = .success(url)

@@ -73,6 +73,24 @@ class FxAccountManagerTests: XCTestCase {
         XCTAssertEqual(mgr.state, .authIssues)
     }
 
+    func testPairingRejectsNonWebURLBeforeProcessingEvent() {
+        let mgr = mockFxAManager()
+        let account = MockFxAccount()
+        mgr.storedAccount = account
+        let done = expectation(description: "Pairing URL rejected")
+        mgr.initialize { _ in
+            let previousCalls = account.invocations.count
+            mgr.beginPairingAuthentication(pairingUrl: "file:///pair", entrypoint: "test") { result in
+                if case .success = result {
+                    XCTFail("Expected invalid pairing URL to be rejected")
+                }
+                XCTAssertEqual(account.invocations.count, previousCalls)
+                done.fulfill()
+            }
+        }
+        waitForExpectations(timeout: 5, handler: nil)
+    }
+
     func testNewAccountLogIn() {
         let mgr = mockFxAManager()
         let beginAuthDone = expectation(description: "beginAuthDone")

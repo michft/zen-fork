@@ -18,7 +18,7 @@ artifact retention. The runner label is GitHub's public-preview image, not a pai
 larger runner or self-hosted machine. A universal archive supports iPhone and iPad;
 there is no duplicate device matrix. Superseded PR builds cancel automatically.
 
-JavaScript builds use Node 24 with pnpm 11.22.0. Checkout, Node setup, pnpm setup,
+JavaScript builds use Node 24.22.3 with pnpm 11.28.13. Checkout, Node setup, pnpm setup,
 and artifact upload actions are pinned to releases using the Node 24 runtime.
 Automatic package-manager caching is disabled; the dependency snapshot remains
 the explicit native build cache.

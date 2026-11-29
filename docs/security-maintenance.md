@@ -156,6 +156,23 @@ Zen Browser 1.24.1b added no advisories. The Down cmark backports and SQLite 3.5
 replacement still verify; Down has no upstream release since 0.11.0, so the cmark
 patches stay. `zod` 3.24.4 remains build-only and unfixed.
 
+## Weekly review 30 November 2026
+
+- **Shipped, mitigated:** [GHSA-hrj5-67jp-wqp9 / RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
+  (Moderate, unscored) matches App Services' Rust `url` 2.5.4. The Swift account
+  manager requires an HTTP(S) URL with a host before handing pairing input to Rust.
+  This covers the hidden paste setting and QR entry point. The bundled crate remains
+  2.5.4. An artifact built with `url` 2.5.9 or later supplies the library fix.
+- **Build-only, fixed:** pnpm 11.28.13 covers [GHSA-vhr2-359g-qgjm](https://github.com/pnpm/pnpm/security/advisories/GHSA-vhr2-359g-qgjm)
+  (High 7.5) and [GHSA-8phr-vrxr-cgqc](https://github.com/pnpm/pnpm/security/advisories/GHSA-8phr-vrxr-cgqc)
+  (Moderate 4.3). Frozen lockfile unchanged. CI pins [Node 24.22.3](https://nodejs.org/en/blog/release/v24.22.3)
+  and the device build uses the same checked Node release.
+- **Still open:** Build-only Zod 3.24.4 parses repository-controlled rules.
+  Glean and App Services prebuilt dependency coverage remains incomplete.
+  [Apple 27.2](https://support.apple.com/en-us/149230) contains the current WebKit
+  fixes. [27.2.1](https://support.apple.com/en-us/149715) also fixes OS Brotli
+  CVE-2026-111497 and Bluetooth CVE-2026-113970.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256
