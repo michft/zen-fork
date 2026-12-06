@@ -80,7 +80,8 @@ class FxAccountManagerTests: XCTestCase {
         let done = expectation(description: "Pairing URL rejected")
         mgr.initialize { _ in
             let previousCalls = account.invocations.count
-            mgr.beginPairingAuthentication(pairingUrl: "file:///pair", entrypoint: "test") { result in
+            mgr.beginPairingAuthentication(pairingUrl: String(repeating: "blob:", count: 10000) + "https://example.com/",
+                                           entrypoint: "test") { result in
                 if case .success = result {
                     XCTFail("Expected invalid pairing URL to be rejected")
                 }

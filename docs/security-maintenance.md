@@ -173,6 +173,35 @@ patches stay. `zod` 3.24.4 remains build-only and unfixed.
   fixes. [27.2.1](https://support.apple.com/en-us/149715) also fixes OS Brotli
   CVE-2026-111497 and Bluetooth CVE-2026-113970.
 
+## Weekly review 7 December 2026
+
+The report-only scan checked 917 version/commit pins against OSV and paginated
+347 reviewed and 6,057 unreviewed changed GitHub advisories. Local source,
+package-cache hashes and embedded binary strings were inspected.
+
+- Critical 9.1 [CVE-2026-144304 / GHSA-6q48-6c7w-9gw2](https://github.com/advisories/GHSA-6q48-6c7w-9gw2)
+  is fixed in the three Python certifi locks with 2026.10.18. Wheel and source
+  artifacts matched PyPI SHA-256 values; the wheel CA bundle contains no emSign
+  certificates. These dependencies serve Python tests and inherited CI.
+- Moderate, unscored [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
+  is mitigated at the Swift pairing entry point by the 30 November change.
+  Its regression input now contains 10,000 nested blob schemes.
+  App Services still embeds url 2.5.4; a full library fix needs 2.5.9 or later.
+- DOMPurify 3.4.17 matches CVE-2026-144292 and CVE-2026-140391, fixed in 3.5.0
+  and 3.4.18. Inspected Reader/Summarizer callers omit SAFE_FOR_TEMPLATES and
+  template compilation. The advisory trigger is absent from those paths.
+- Build-only cross-spawn 7.0.6 matches CVE-2026-137197/137198/137199, fixed in
+  7.1.1 collectively. Their cmd.exe paths are inactive on current macOS/Linux builds.
+  Build-only Terser 5.51.2 matches CVE-2026-140012, fixed in 5.51.3; production
+  webpack does not generate the source maps needed for the disclosure.
+- Build-only Zod 3.24.4 remains a match for GHSA-mrhx-c7xc-m3w5 with
+  repository-controlled input. Glean anyhow 1.0.95 and App Services anyhow 1.0.58
+  remain unverified for RUSTSEC-2026-0190. Other legacy Python test-tool matches
+  require reachability review. Full Glean/App Services binary SBOMs remain absent.
+- Mozilla lists no newer Firefox iOS advisory after 160. Apple still lists
+  iOS/iPadOS 27.2.1, observed on both default devices on 6 December.
+  Node announced another High-severity security release for 9 December.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256

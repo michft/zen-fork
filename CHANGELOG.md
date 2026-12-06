@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update Python certifi locks to 2026.10.18 to remove compromised emSign CA trust (CVE-2026-144304).
+
 - Validate Firefox Account pairing URL schemes before entering Rust (GHSA-hrj5-67jp-wqp9).
 - Update build-only pnpm to 11.28.13 and CI Node to 24.22.3.
 
