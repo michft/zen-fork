@@ -13,9 +13,9 @@ import XCTest
 import GCDWebServers
 import SummarizeKit
 import Shared
-import QuickAnswersKit
 
 @testable import Client
+@testable import QuickAnswersKit
 
 @MainActor
 final class BrowserCoordinatorTests: XCTestCase,
@@ -23,6 +23,7 @@ final class BrowserCoordinatorTests: XCTestCase,
                                      StoreTestUtility {
     private var mockRouter: MockRouter!
     private var profile: MockProfile!
+    private var featureFlags: MockNimbusFeatureFlags!
     private var overlayModeManager: MockOverlayModeManager!
     private var screenshotService: ScreenshotService!
     private var tabManager: MockTabManager!
@@ -30,16 +31,20 @@ final class BrowserCoordinatorTests: XCTestCase,
     private var glean: MockGleanWrapper!
     private var scrollDelegate: MockStatusBarScrollDelegate!
     private var browserViewController: MockBrowserViewController!
-    private var mockStore: MockStoreForMiddleware<AppState>!
+    private var quickAnswersPillTelemetry: MockQuickAnswersReturnPillTelemetry!
+    var mockStore: MockStoreForMiddleware<AppState>!
     private var homepageTabStateStore: HomepageTabStateStore!
+    private var quickAnswersSessionStorage: QuickAnswersSessionStorage!
     let windowUUID: WindowUUID = .XCTestDefaultUUID
 
     override func setUp() async throws {
         try await super.setUp()
         let mockTabManager = MockTabManager()
         self.tabManager = mockTabManager
-        profile = MockProfile()
-        DependencyHelperMock().bootstrapDependencies(injectedTabManager: mockTabManager)
+        profile = makeProfile()
+        featureFlags = MockNimbusFeatureFlags()
+        DependencyHelperMock().bootstrapDependencies(injectedTabManager: mockTabManager,
+                                                     injectedFeatureFlagProvider: featureFlags)
         setIsAppleSummarizerEnabled(false)
         setIsDeeplinkOptimizationRefactorEnabled(false)
         mockRouter = MockRouter(navigationController: MockNavigationController())
@@ -47,16 +52,18 @@ final class BrowserCoordinatorTests: XCTestCase,
         screenshotService = ScreenshotService()
         applicationHelper = MockApplicationHelper()
         glean = MockGleanWrapper()
+        quickAnswersSessionStorage = QuickAnswersSessionStorage()
         scrollDelegate = MockStatusBarScrollDelegate()
         browserViewController = MockBrowserViewController(profile: profile, tabManager: tabManager)
+        quickAnswersPillTelemetry = MockQuickAnswersReturnPillTelemetry()
         homepageTabStateStore = HomepageTabStateStore()
         setupStore()
     }
 
     override func tearDown() async throws {
-        profile.shutdown()
         mockRouter = nil
         profile = nil
+        featureFlags = nil
         overlayModeManager = nil
         screenshotService = nil
         tabManager = nil
@@ -64,7 +71,9 @@ final class BrowserCoordinatorTests: XCTestCase,
         glean = nil
         scrollDelegate = nil
         browserViewController = nil
+        quickAnswersPillTelemetry = nil
         homepageTabStateStore = nil
+        quickAnswersSessionStorage = nil
         resetStore()
         DependencyHelperMock().reset()
         try await super.tearDown()
@@ -258,6 +267,18 @@ final class BrowserCoordinatorTests: XCTestCase,
         subject.show(webView: webview)
 
         XCTAssertEqual(mockRouter.popViewControllerCalled, 1)
+    }
+
+    func testShowWebview_whenVPNOnboardingIsEligible_addsVPNOnboardingChild() throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("The VPN onboarding sheet requires iOS 17") }
+        featureFlags.enabledFlags = [.vpnFeature, .vpnOnboardingSheet]
+        tabManager.selectedTab = MockTab(profile: profile, windowUUID: windowUUID, isHomePage: false)
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.show(webView: WKWebView())
+
+        XCTAssertTrue(subject.childCoordinators.contains { $0 is VPNOnboardingCoordinator })
     }
 
     // MARK: - BrowserNavigationHandler
@@ -468,7 +489,8 @@ final class BrowserCoordinatorTests: XCTestCase,
         XCTAssertEqual(subject.childCoordinators.count, 1)
         XCTAssertTrue(subject.childCoordinators.first is CredentialAutofillCoordinator)
         XCTAssertEqual(mockRouter.presentCalled, 1)
-        XCTAssertTrue(mockRouter.presentedViewController is DevicePasscodeRequiredViewController)
+        let passcodeViewController = mockRouter.presentedViewController as? DevicePasscodeRequiredViewController
+        XCTAssertEqual(passcodeViewController?.shouldUsePrivateOverride, false)
     }
 
     func testShowQRCode_addsQRCodeCoordinator() {
@@ -500,12 +522,17 @@ final class BrowserCoordinatorTests: XCTestCase,
     }
 
     func testShowGoogleLensCamera_whenCameraUnavailable_doesNotPresentOrLeaveChild() {
-        // The simulator has no camera, so the coordinator finishes immediately and cleans
-        // itself up without presenting anything.
-        let subject = createSubject()
+        // Availability is injected rather than read from the simulator, which reports a camera
+        // on a developer machine but not on CI, running the same iOS version.
+        var availabilityCalled = false
+        let subject = createSubject(isCameraAvailable: {
+            availabilityCalled = true
+            return false
+        })
 
         subject.showGoogleLensCamera()
 
+        XCTAssertTrue(availabilityCalled)
         XCTAssertTrue(subject.childCoordinators.isEmpty)
         XCTAssertEqual(mockRouter.presentCalled, 0)
     }
@@ -521,6 +548,110 @@ final class BrowserCoordinatorTests: XCTestCase,
 
         XCTAssertEqual(subject.childCoordinators.count, 1)
         XCTAssertTrue(subject.childCoordinators.first is CameraCoordinator)
+    }
+
+    // MARK: - VPN alerts
+
+    func testShowVPNFailureAlert_presentsAlertWithActions() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showVPNFailureAlert()
+
+        let alert = try XCTUnwrap(browserViewController.viewControllerToPresent as? UIAlertController)
+        XCTAssertEqual(alert.title, .VPN.ErrorBrowsingPopup.Title)
+        XCTAssertEqual(alert.message, .VPN.ErrorBrowsingPopup.Body)
+        XCTAssertEqual(alert.actions.map(\.title), [
+            .VPN.ErrorBrowsingPopup.Continue,
+            .VPN.ErrorBrowsingPopup.CloseAllTabs,
+            .VPN.ErrorBrowsingPopup.CloseThisTab
+        ])
+        XCTAssertEqual(alert.actions.first?.style, .destructive)
+    }
+
+    func testShowVPNDataLimitAlert_presentsAlertWithDataLimitAndActions() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showVPNDataLimitAlert(dataLimitBytes: 50 * 1024 * 1024 * 1024)
+
+        let alert = try XCTUnwrap(browserViewController.viewControllerToPresent as? UIAlertController)
+        XCTAssertEqual(alert.title, .VPN.ReachedDataLimitPopup.Title)
+        XCTAssertEqual(alert.message, String(format: .VPN.ReachedDataLimitPopup.Body, "50"))
+        XCTAssertEqual(alert.actions.map(\.title), [
+            .VPN.ErrorBrowsingPopup.Continue,
+            .VPN.ReachedDataLimitPopup.CloseAllTabs,
+            .VPN.ReachedDataLimitPopup.CloseThisTab
+        ])
+        XCTAssertEqual(alert.actions.first?.style, .destructive)
+    }
+
+    func testShowVPNLocationUnavailableAlert_presentsAlertWithSingleAction() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showVPNLocationUnavailableAlert()
+
+        let alert = try XCTUnwrap(browserViewController.viewControllerToPresent as? UIAlertController)
+        XCTAssertEqual(alert.actions.count, 1)
+    }
+
+    func testShowVPNConnectionFailedAlert_presentsAlertWithPreferredCloseAndRetry() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showVPNConnectionFailedAlert()
+
+        let alert = try XCTUnwrap(browserViewController.viewControllerToPresent as? UIAlertController)
+        XCTAssertEqual(alert.actions.map(\.style), [.default, .default])
+        XCTAssertIdentical(alert.preferredAction, alert.actions.first)
+    }
+
+    func testShowVPNLaunchReconnectFailedAlert_presentsAlertWithContinueAndCloseAllTabs() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showVPNLaunchReconnectFailedAlert()
+
+        let alert = try XCTUnwrap(browserViewController.viewControllerToPresent as? UIAlertController)
+        XCTAssertEqual(alert.title, .VPN.ErrorBrowsingPopup.Title)
+        XCTAssertEqual(alert.message, .VPN.ErrorBrowsingPopup.Body)
+        XCTAssertEqual(alert.actions.map(\.title), [
+            .VPN.ErrorBrowsingPopup.Continue,
+            .VPN.ErrorBrowsingPopup.CloseAllTabs
+        ])
+        XCTAssertEqual(alert.actions.first?.style, .destructive)
+    }
+
+    func testShowVPNAlert_whileVPNAlertStillAlive_doesNotPresentAnother() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showVPNFailureAlert()
+        let firstAlert = try XCTUnwrap(browserViewController.viewControllerToPresent as? UIAlertController)
+        // Clear the mock so a second alert would be presented on it rather than on `firstAlert`.
+        browserViewController.viewControllerToPresent = nil
+
+        withExtendedLifetime(firstAlert) {
+            subject.showVPNFailureAlert()
+            subject.showVPNDataLimitAlert(dataLimitBytes: 50_000_000_000)
+        }
+
+        XCTAssertNil(browserViewController.viewControllerToPresent)
+    }
+
+    func testShowVPNAlert_afterPreviousVPNAlertReleased_presentsNewAlert() {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        // The alert is autoreleased, so drain the pool to release it with the mock's reference.
+        autoreleasepool {
+            subject.showVPNFailureAlert()
+            browserViewController.viewControllerToPresent = nil
+        }
+
+        subject.showVPNDataLimitAlert(dataLimitBytes: 50_000_000_000)
+
+        let alert = browserViewController.viewControllerToPresent as? UIAlertController
+        XCTAssertEqual(alert?.title, .VPN.ReachedDataLimitPopup.Title)
     }
 
     func testSearchGoogleLens_fromToolbarButton_startsSearchTimer() throws {
@@ -551,6 +682,32 @@ final class BrowserCoordinatorTests: XCTestCase,
         let search = try XCTUnwrap(subject.browserViewController.googleLensSearches[tab.tabUUID])
         XCTAssertEqual(glean.startTimingCalled, 0)
         XCTAssertNotNil(search.searchTimerId)
+    }
+
+    func testSearchGoogleLens_interstitialDisabled_doesNotAddInterstitialCoordinator() {
+        featureFlags.enabledFlags = []
+        let tab = MockTab(profile: profile, windowUUID: windowUUID)
+        tab.webView = MockTabWebView(tab: tab)
+        tabManager.tabs = [tab]
+        tabManager.selectedTab = tab
+        let subject = createSubject(googleLensService: MockGoogleLensService())
+
+        subject.searchGoogleLens(with: UIImage(), source: .camera)
+
+        XCTAssertFalse(subject.childCoordinators.contains { $0 is GoogleLensInterstitialCoordinator })
+    }
+
+    func testSearchGoogleLens_interstitialEnabled_addsInterstitialCoordinator() {
+        featureFlags.enabledFlags = [.googleLensSearchInterstitial]
+        let tab = MockTab(profile: profile, windowUUID: windowUUID)
+        tab.webView = MockTabWebView(tab: tab)
+        tabManager.tabs = [tab]
+        tabManager.selectedTab = tab
+        let subject = createSubject(googleLensService: MockGoogleLensService())
+
+        subject.searchGoogleLens(with: UIImage(), source: .photoPicker)
+
+        XCTAssertTrue(subject.childCoordinators.contains { $0 is GoogleLensInterstitialCoordinator })
     }
 
     func testShowQRCode_presentsQRCodeNavigationController() {
@@ -591,13 +748,55 @@ final class BrowserCoordinatorTests: XCTestCase,
         setupNimbusTabTrayUIExperimentTesting(isEnabled: true)
         let subject = createSubject()
         subject.browserViewController = browserViewController
+        let exp = expectation(description: "present called")
+        mockRouter.onPresent = { exp.fulfill() }
+
         subject.showTabTray(selectedPanel: .tabs)
+        wait(for: [exp], timeout: 5)
 
         XCTAssertEqual(subject.childCoordinators.count, 1)
         XCTAssertNotNil(subject.childCoordinators[0] as? TabTrayCoordinator)
         let presentedVC = try XCTUnwrap(mockRouter.presentedViewController as? DismissableNavigationViewController)
         XCTAssertEqual(mockRouter.presentCalledWithAnimation, 1)
         XCTAssertTrue(presentedVC.topViewController is TabTrayViewController)
+    }
+
+    func testShowTabTray_withExperiment_presentsOnNextRunLoopTurn() throws {
+        setupNimbusTabTrayUIExperimentTesting(isEnabled: true)
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        let exp = expectation(description: "present called")
+        mockRouter.onPresent = { exp.fulfill() }
+
+        subject.showTabTray(selectedPanel: .tabs)
+
+        // The coordinator and the preloaded tray exist right away, but the presentation is deferred one turn
+        // so the heavy UIKit window attach doesn't extend the tap's main-thread turn.
+        XCTAssertEqual(subject.childCoordinators.count, 1)
+        XCTAssertEqual(mockRouter.presentCalledWithAnimation, 0)
+        let tray = try XCTUnwrap((subject.childCoordinators[0] as? TabTrayCoordinator)?.tabTrayViewController)
+        XCTAssertTrue(tray.isViewLoaded)
+
+        wait(for: [exp], timeout: 5)
+        XCTAssertEqual(mockRouter.presentCalledWithAnimation, 1)
+    }
+
+    func testShowTabTray_withExperiment_whenSomethingElseGotPresented_removesTabTrayCoordinator() {
+        setupNimbusTabTrayUIExperimentTesting(isEnabled: true)
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showTabTray(selectedPanel: .tabs)
+        XCTAssertEqual(subject.childCoordinators.count, 1)
+        // Simulate another modal being presented before the deferred tab tray presentation runs
+        mockRouter.presentCalled = 1
+
+        let exp = expectation(description: "deferred presentation ran")
+        DispatchQueue.main.async { exp.fulfill() }
+        wait(for: [exp], timeout: 5)
+
+        XCTAssertEqual(mockRouter.presentCalledWithAnimation, 0)
+        XCTAssertTrue(subject.childCoordinators.isEmpty)
     }
 
     func testShowTabTray_withPrivateTabs_withoutExperiment_showDefaultPresentation() throws {
@@ -616,7 +815,11 @@ final class BrowserCoordinatorTests: XCTestCase,
         setupNimbusTabTrayUIExperimentTesting(isEnabled: true)
         let subject = createSubject()
         subject.browserViewController = browserViewController
+        let exp = expectation(description: "present called")
+        mockRouter.onPresent = { exp.fulfill() }
+
         subject.showTabTray(selectedPanel: .privateTabs)
+        wait(for: [exp], timeout: 5)
 
         XCTAssertEqual(subject.childCoordinators.count, 1)
         XCTAssertNotNil(subject.childCoordinators[0] as? TabTrayCoordinator)
@@ -794,7 +997,7 @@ final class BrowserCoordinatorTests: XCTestCase,
     func testShowQuickAnswers_addsQuickAnswersCoordinator() {
         let subject = createSubject()
 
-        subject.showQuickAnswers(transitionType: .crossDissolve(sourceRect: .zero))
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
 
         XCTAssertEqual(subject.childCoordinators.count, 1)
         XCTAssertTrue(subject.childCoordinators.first is QuickAnswersCoordinator)
@@ -804,8 +1007,8 @@ final class BrowserCoordinatorTests: XCTestCase,
     func testShowQuickAnswers_doesNotAddDuplicateCoordinator() {
         let subject = createSubject()
 
-        subject.showQuickAnswers(transitionType: .crossDissolve(sourceRect: .zero))
-        subject.showQuickAnswers(transitionType: .crossDissolve(sourceRect: .zero))
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
 
         let count = subject.childCoordinators.count { $0 is QuickAnswersCoordinator }
         XCTAssertEqual(count, 1)
@@ -813,12 +1016,169 @@ final class BrowserCoordinatorTests: XCTestCase,
 
     func testShowQuickAnswers_didFinish_removesChild() throws {
         let subject = createSubject()
-        subject.showQuickAnswers(transitionType: .crossDissolve(sourceRect: .zero))
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
 
         let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
         subject.didFinish(from: coordinator)
 
         XCTAssertTrue(subject.childCoordinators.isEmpty)
+    }
+
+    func testShowQuickAnswers_withSourceRevealAndNoParkedSession_doesNotHidePill() {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+
+        XCTAssertEqual(browserViewController.hideQuickAnswersReturnPillCount, 0)
+    }
+
+    func testShowQuickAnswers_withReturnToAnswer_hidesPill() {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showQuickAnswers(transitionType: .returnToAnswer)
+
+        XCTAssertEqual(browserViewController.hideQuickAnswersReturnPillCount, 1)
+    }
+
+    func testQuickAnswersOnPark_showsPill() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
+        saveQuickAnswersSession()
+
+        coordinator.parkQuickAnswers(with: .url(URL(string: "https://example.com")!))
+
+        XCTAssertEqual(browserViewController.showQuickAnswersReturnPillCount, 1)
+        XCTAssertNotNil(browserViewController.lastReturnPillOnTap)
+        XCTAssertNotNil(browserViewController.lastReturnPillOnSwipeAway)
+        XCTAssertEqual(mockRouter.dismissCalled, 1)
+        XCTAssertTrue(subject.childCoordinators.isEmpty)
+    }
+
+    func testReturnPillTap_withoutParkedSession_doesNotPresentQuickAnswers() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
+        coordinator.parkQuickAnswers(with: .url(URL(string: "https://example.com")!))
+
+        browserViewController.lastReturnPillOnTap?(false)
+
+        XCTAssertEqual(mockRouter.presentCalled, 1)
+        XCTAssertTrue(subject.childCoordinators.isEmpty)
+    }
+
+    func testReturnPillSwipe_withoutParkedSession_doesNotHidePill() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
+        coordinator.parkQuickAnswers(with: .url(URL(string: "https://example.com")!))
+
+        browserViewController.lastReturnPillOnSwipeAway?()
+
+        XCTAssertEqual(browserViewController.hideQuickAnswersReturnPillCount, 0)
+    }
+
+    func testQuickAnswersOnPark_recordsReturnPillShown() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
+        saveQuickAnswersSession()
+        XCTAssertEqual(quickAnswersPillTelemetry.shownCount, 0)
+
+        coordinator.parkQuickAnswers(with: .url(URL(string: "https://example.com")!))
+
+        XCTAssertEqual(quickAnswersPillTelemetry.shownCount, 1)
+    }
+
+    func testReturnPillTap_whenMinimized_recordsReturnPillTappedMinimized() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
+        saveQuickAnswersSession()
+        coordinator.parkQuickAnswers(with: .url(URL(string: "https://example.com")!))
+
+        browserViewController.lastReturnPillOnTap?(true)
+
+        XCTAssertEqual(quickAnswersPillTelemetry.tappedIsMinimizedValues, [true])
+    }
+
+    func testReturnPillTap_whenExpanded_recordsReturnPillTappedNotMinimized() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
+        saveQuickAnswersSession()
+        coordinator.parkQuickAnswers(with: .url(URL(string: "https://example.com")!))
+
+        browserViewController.lastReturnPillOnTap?(false)
+
+        XCTAssertEqual(quickAnswersPillTelemetry.tappedIsMinimizedValues, [false])
+    }
+
+    func testReturnPillSwipe_withoutParkedSession_doesNotRecordReturnPillDismissed() throws {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        let coordinator = try XCTUnwrap(subject.childCoordinators.first as? QuickAnswersCoordinator)
+        coordinator.parkQuickAnswers(with: .url(URL(string: "https://example.com")!))
+
+        browserViewController.lastReturnPillOnSwipeAway?()
+
+        XCTAssertTrue(quickAnswersPillTelemetry.dismissedReasons.isEmpty)
+    }
+
+    func testShowQuickAnswers_withSourceRevealAndNoParkedSession_doesNotRecordReturnPillDismissed() {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+
+        subject.showQuickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+
+        XCTAssertTrue(quickAnswersPillTelemetry.dismissedReasons.isEmpty)
+    }
+
+    // MARK: - Fox Dash
+
+    func test_showFoxDash_presentsFullScreenFoxDashViewController() throws {
+        let subject = createSubject()
+
+        subject.showFoxDash()
+
+        let presented = try XCTUnwrap(mockRouter.presentedViewController as? FoxDashViewController)
+        XCTAssertEqual(presented.modalPresentationStyle, .fullScreen)
+        XCTAssertEqual(presented.modalTransitionStyle, .crossDissolve)
+        XCTAssertEqual(mockRouter.presentCalled, 1)
+    }
+
+    func test_showFoxDash_closeTapped_dismissesRouter() throws {
+        let subject = createSubject()
+        subject.showFoxDash()
+        let presented = try XCTUnwrap(mockRouter.presentedViewController as? FoxDashViewController)
+        presented.loadViewIfNeeded()
+        let closeButton = try XCTUnwrap(presented.view.subviews.compactMap { $0 as? UIButton }.first)
+
+        closeButton.sendActions(for: .touchUpInside)
+
+        XCTAssertEqual(mockRouter.dismissCalled, 1)
+    }
+
+    func test_showFoxDash_recordsHomepageItemTapped() throws {
+        typealias ExtraType = GleanMetrics.Homepage.ItemTappedExtra
+        let subject = createSubject()
+
+        subject.showFoxDash()
+
+        let recorded = glean.savedExtras.compactMap { $0 as? ExtraType }
+        let savedExtras = try XCTUnwrap(recorded.first)
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(savedExtras.section, "header")
+        XCTAssertEqual(savedExtras.type, "fox_dash")
     }
 
     // MARK: - Shortcuts Library
@@ -861,6 +1221,7 @@ final class BrowserCoordinatorTests: XCTestCase,
         )
         XCTAssertEqual(contentViewController.url, url)
         XCTAssertEqual(contentViewController.settingsTitle, title)
+        XCTAssertFalse(contentViewController.shouldUsePrivateOverride)
     }
 
     func testPopToBVC_popsViewControllers() {
@@ -955,6 +1316,20 @@ final class BrowserCoordinatorTests: XCTestCase,
     }
 
     // MARK: - Search route
+
+    func testHandleSearchQuery_withWidgetSearchOption_passesOptionToBrowser() {
+        let subject = createSubject()
+        subject.browserViewController = browserViewController
+        subject.browserHasLoaded()
+
+        let result = testCanHandleAndHandle(
+            subject,
+            route: .searchQuery(query: "test query", isPrivate: false, options: [.widgetSearch])
+        )
+
+        XCTAssertTrue(result)
+        XCTAssertEqual(browserViewController.handleQueryOptions, [.widgetSearch])
+    }
 
     func testHandleSearchQuery_returnsTrue() {
         let query = "test query"
@@ -1315,6 +1690,47 @@ final class BrowserCoordinatorTests: XCTestCase,
         XCTAssertTrue(subject.childCoordinators.isEmpty)
     }
 
+    // MARK: - WallpaperEngagementCoordinatorDelegate
+
+    func testWallpaperEngagementDidTapCTA_removesChildAndShowsWallpaperSettings() {
+        let subject = createSubject()
+        let wallpaperCoordinator = WallpaperEngagementCoordinator(
+            router: mockRouter,
+            windowUUID: windowUUID,
+            tabManager: tabManager,
+            prefs: profile.prefs
+        )
+        subject.add(child: wallpaperCoordinator)
+
+        subject.wallpaperEngagementDidTapCTA(from: wallpaperCoordinator)
+
+        XCTAssertEqual(subject.childCoordinators.count, 1)
+        XCTAssertTrue(subject.childCoordinators.first is SettingsCoordinator)
+        XCTAssertEqual(mockRouter.presentCalled, 1)
+    }
+
+    // MARK: - VPNOnboardingCoordinatorDelegate
+
+    func testVPNOnboardingDidTapCTA_removesChildAndPresentsVPNSettings() throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("VPN settings require iOS 17") }
+        let subject = createSubject()
+        let vpnOnboardingCoordinator = VPNOnboardingCoordinator(
+            router: mockRouter,
+            windowUUID: windowUUID,
+            tabManager: tabManager,
+            prefs: profile.prefs,
+            onOpenURL: { _ in }
+        )
+        subject.add(child: vpnOnboardingCoordinator)
+
+        subject.vpnOnboardingDidTapCTA(from: vpnOnboardingCoordinator)
+
+        XCTAssertTrue(subject.childCoordinators.isEmpty)
+        XCTAssertEqual(mockRouter.presentCalled, 1)
+        let navigationController = try XCTUnwrap(mockRouter.presentedViewController as? UINavigationController)
+        XCTAssertTrue(navigationController.viewControllers.first is VPNSettingsViewController)
+    }
+
     // MARK: - Report broken site
 
     func testPresentReportBrokenSite_startsTheReportCoordinator() {
@@ -1631,6 +2047,8 @@ final class BrowserCoordinatorTests: XCTestCase,
         XCTAssertEqual(mockRouter.presentCalled, 1)
         XCTAssertTrue(mockRouter.presentedViewController is DismissableNavigationViewController)
         XCTAssertTrue(mockRouter.presentedViewController?.children.first is EditBookmarkViewController)
+        let editBookmarkViewController = mockRouter.presentedViewController?.children.first as? EditBookmarkViewController
+        XCTAssertEqual(editBookmarkViewController?.shouldUsePrivateOverride, false)
     }
 
     func testShowEditBookmarks_didDidDismiss_removesChild() {
@@ -1656,6 +2074,139 @@ final class BrowserCoordinatorTests: XCTestCase,
         subject.didFinish(from: bookmarksCoordinator)
 
         XCTAssertTrue(subject.childCoordinators.isEmpty)
+    }
+
+    // MARK: - WindowEventCoordinator
+    func testWindowWillClose_matchingUUID_removesContentAndDetachesBrowserViewController() {
+        let subject = createSubject()
+        let bvc = subject.browserViewController
+        let parent = UIViewController()
+        parent.addChild(bvc)
+        bvc.didMove(toParent: parent)
+
+        let homepage = HomepageViewController(windowUUID: windowUUID,
+                                              tabManager: tabManager,
+                                              overlayManager: overlayModeManager,
+                                              toastContainer: UIView())
+        bvc.contentContainer.add(content: homepage)
+        bvc.header.addArrangedSubview(UIView())
+        bvc.overKeyboardContainer.addArrangedSubview(UIView())
+        bvc.bottomContainer.addArrangedSubview(UIView())
+
+        subject.coordinatorHandleWindowEvent(event: .windowWillClose, uuid: windowUUID)
+
+        XCTAssertNil(bvc.contentContainer.contentController)
+        XCTAssertNil(homepage.view.superview)
+        XCTAssertFalse(bvc.contentContainer.hasAnyHomepage)
+        XCTAssertTrue(bvc.header.arrangedSubviews.isEmpty)
+        XCTAssertTrue(bvc.overKeyboardContainer.arrangedSubviews.isEmpty)
+        XCTAssertTrue(bvc.bottomContainer.arrangedSubviews.isEmpty)
+        XCTAssertNil(bvc.parent)
+        XCTAssertTrue(parent.children.isEmpty)
+    }
+
+    func testWindowWillClose_matchingUUID_removesWebViewContent() {
+        let subject = createSubject()
+        let bvc = subject.browserViewController
+        let webview = WebviewViewController(webView: WKWebView())
+        bvc.contentContainer.add(content: webview)
+        XCTAssertTrue(bvc.contentContainer.hasWebView)
+
+        subject.coordinatorHandleWindowEvent(event: .windowWillClose, uuid: windowUUID)
+
+        XCTAssertNil(bvc.contentContainer.contentController)
+        XCTAssertNil(webview.view.superview)
+        XCTAssertFalse(bvc.contentContainer.hasWebView)
+    }
+
+    func testWindowWillClose_matchingUUID_releasesEmbeddedContent() {
+        let subject = createSubject()
+        let bvc = subject.browserViewController
+        weak var weakWebview: WebviewViewController?
+
+        autoreleasepool {
+            let webview = WebviewViewController(webView: WKWebView())
+            weakWebview = webview
+            bvc.contentContainer.add(content: webview)
+
+            subject.coordinatorHandleWindowEvent(event: .windowWillClose, uuid: windowUUID)
+        }
+
+        XCTAssertNil(weakWebview, "Embedded content should be freed once the window closes.")
+    }
+
+    func testWindowWillClose_differentUUID_doesNotReleaseBrowserViewController() {
+        let subject = createSubject()
+        let bvc = subject.browserViewController
+        let parent = UIViewController()
+        parent.addChild(bvc)
+        bvc.didMove(toParent: parent)
+
+        let webview = WebviewViewController(webView: WKWebView())
+        bvc.contentContainer.add(content: webview)
+        bvc.header.addArrangedSubview(UIView())
+        bvc.overKeyboardContainer.addArrangedSubview(UIView())
+        bvc.bottomContainer.addArrangedSubview(UIView())
+
+        subject.coordinatorHandleWindowEvent(event: .windowWillClose, uuid: UUID())
+
+        XCTAssertTrue(bvc.contentContainer.contentController === webview)
+        XCTAssertNotNil(webview.view.superview)
+        XCTAssertTrue(bvc.contentContainer.hasWebView)
+        XCTAssertEqual(bvc.header.arrangedSubviews.count, 1)
+        XCTAssertEqual(bvc.overKeyboardContainer.arrangedSubviews.count, 1)
+        XCTAssertEqual(bvc.bottomContainer.arrangedSubviews.count, 1)
+        XCTAssertTrue(bvc.parent === parent)
+    }
+
+    // MARK: - Child coordinator lifetime
+
+    func testShowTabTray_tabTrayCoordinatorIsReleasedWithParent() throws {
+        setupNimbusTabTrayUIExperimentTesting(isEnabled: false)
+        let subject = createSubject()
+
+        subject.showTabTray(selectedPanel: .tabs)
+
+        let child = try XCTUnwrap(subject.childCoordinators[TabTrayCoordinator.self])
+        trackForMemoryLeaks(child)
+    }
+
+    func testShowEditBookmarks_bookmarksCoordinatorIsReleasedWithParent() throws {
+        let subject = createSubject()
+        let folder = MockFxBookmarkNode(type: .folder,
+                                        guid: "0",
+                                        position: 0,
+                                        isRoot: false,
+                                        title: "TestFolder")
+        let bookmark = MockFxBookmarkNode(type: .bookmark,
+                                          guid: "1",
+                                          position: 0,
+                                          isRoot: false,
+                                          title: "TestBookmark")
+
+        subject.showEditBookmark(parentFolder: folder, bookmark: bookmark)
+
+        let child = try XCTUnwrap(subject.childCoordinators[BookmarksCoordinator.self])
+        trackForMemoryLeaks(child)
+    }
+
+    func testSettingsRoute_settingsCoordinatorIsReleasedWithParent() throws {
+        let subject = createSubject()
+        subject.browserHasLoaded()
+
+        subject.handle(route: .settings(section: .general))
+
+        let child = try XCTUnwrap(subject.childCoordinators[SettingsCoordinator.self])
+        trackForMemoryLeaks(child)
+    }
+
+    func testShowMicrosurvey_microsurveyCoordinatorIsReleasedWithParent() throws {
+        let subject = createSubject()
+
+        subject.showMicrosurvey(model: MicrosurveyMock.model)
+
+        let child = try XCTUnwrap(subject.childCoordinators[MicrosurveyCoordinator.self])
+        trackForMemoryLeaks(child)
     }
 
     // MARK: - Route handling
@@ -1725,32 +2276,9 @@ final class BrowserCoordinatorTests: XCTestCase,
         XCTAssertEqual(browserViewController.handleQuery, "firefox")
     }
 
-    func testHandle_completesPendingDeeplinkTabActivity() {
-        let subject = createSubject()
-        subject.browserViewController = browserViewController
-        subject.browserHasLoaded()
-        AppEventQueue.started(.pendingDeeplinkTab(windowUUID))
-        defer {
-            if AppEventQueue.activityIsInProgress(.pendingDeeplinkTab(windowUUID)) {
-                AppEventQueue.completed(.pendingDeeplinkTab(windowUUID))
-            }
-        }
-        XCTAssertTrue(AppEventQueue.activityIsInProgress(.pendingDeeplinkTab(windowUUID)))
-
-        let route = Route.search(url: URL(string: "https://example.com")!, isPrivate: false)
-        subject.handle(route: route)
-
-        XCTAssertFalse(AppEventQueue.activityIsInProgress(.pendingDeeplinkTab(windowUUID)))
-    }
-
     // MARK: - StoreTestUtility
     func setupAppState() -> AppState {
         return AppState()
-    }
-
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
     }
 
     private func setupStoreWithAddressBar(isEditing: Bool) {
@@ -1770,12 +2298,9 @@ final class BrowserCoordinatorTests: XCTestCase,
         StoreTestUtilityHelper.setupStore(with: mockStore)
     }
 
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
-    }
-
     // MARK: - Helpers
     private func createSubject(googleLensService: GoogleLensServicing = GoogleLensService(),
+                               isCameraAvailable: @escaping @MainActor () -> Bool = { true },
                                file: StaticString = #filePath,
                                line: UInt = #line) -> BrowserCoordinator {
         let subject = BrowserCoordinator(router: mockRouter,
@@ -1785,9 +2310,20 @@ final class BrowserCoordinatorTests: XCTestCase,
                                          profile: profile,
                                          glean: glean,
                                          applicationHelper: applicationHelper,
-                                         googleLensService: googleLensService)
+                                         googleLensService: googleLensService,
+                                         quickAnswersSessionStorage: quickAnswersSessionStorage,
+                                         quickAnswersPillTelemetry: quickAnswersPillTelemetry,
+                                         isCameraAvailable: isCameraAvailable)
         trackForMemoryLeaks(subject, file: file, line: line)
         return subject
+    }
+
+    private func saveQuickAnswersSession() {
+        quickAnswersSessionStorage.latestSession = QuickAnswersSessionSnapshot(
+            question: "Question",
+            result: .empty(),
+            conversation: DefaultQuickAnswersConversation()
+        )
     }
 
     private func testCanHandleAndHandle(_ subject: Coordinator, route: Route) -> Bool {
@@ -1797,7 +2333,7 @@ final class BrowserCoordinatorTests: XCTestCase,
     }
 
     private func setIsDeeplinkOptimizationRefactorEnabled(_ enabled: Bool) {
-        FxNimbus.shared.features.deeplinkOptimizationRefactorFeature.with { _, _ in
+        FxNimbus.shared.features.deeplinkOptimizationRefactorFeature.with { _ in
             return DeeplinkOptimizationRefactorFeature(enabled: enabled)
         }
     }
@@ -1809,13 +2345,18 @@ final class BrowserCoordinatorTests: XCTestCase,
     }
 
     private func setIsAppAttestEnabled(_ isEnabled: Bool) {
-        FxNimbus.shared.features.summarizerAppAttestAuthFeature.with { _, _ in
+        FxNimbus.shared.features.summarizerAppAttestAuthFeature.with { _ in
             return SummarizerAppAttestAuthFeature(enabled: true)
         }
     }
 
     private func setupNimbusTabTrayUIExperimentTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.tabTrayUiExperiments.with { _, _ in
+        if isEnabled {
+            featureFlags.enabledFlags.insert(.tabTrayUIExperiments)
+        } else {
+            featureFlags.enabledFlags.remove(.tabTrayUIExperiments)
+        }
+        FxNimbus.shared.features.tabTrayUiExperiments.with { _ in
             return TabTrayUiExperiments(
                 enabled: isEnabled
             )
@@ -1857,5 +2398,23 @@ private final class DismissSpyViewController: UIViewController {
         dismissCalled += 1
         onDismiss?()
         completion?()
+    }
+}
+
+private final class MockQuickAnswersReturnPillTelemetry: QuickAnswersReturnPillTelemetry {
+    private(set) var shownCount = 0
+    private(set) var tappedIsMinimizedValues = [Bool]()
+    private(set) var dismissedReasons = [QuickAnswersReturnPillDismissReason]()
+
+    func returnPillShown() {
+        shownCount += 1
+    }
+
+    func returnPillTapped(isMinimized: Bool) {
+        tappedIsMinimizedValues.append(isMinimized)
+    }
+
+    func returnPillDismissed(reason: QuickAnswersReturnPillDismissReason) {
+        dismissedReasons.append(reason)
     }
 }

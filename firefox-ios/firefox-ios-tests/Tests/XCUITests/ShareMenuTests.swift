@@ -9,8 +9,10 @@ import Common
 let pdfUrl = "https://storage.googleapis.com/mobile_test_assets/public/lorem_ipsum.pdf"
 
 class ShareMenuTests: FeatureFlaggedTestBase {
-    // https://mozilla.testrail.io/index.php?/cases/view/2863631
-    func testShareNormalWebsiteTabViaReminders() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466738
+    func testShareNormalWebsiteTabViaReminders() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         app.launch()
         // Couldn't find a way to tap on reminders on iOS 16
         if #available(iOS 17, *) {
@@ -24,6 +26,7 @@ class ShareMenuTests: FeatureFlaggedTestBase {
                 timeout: TIMEOUT_LONG
             )
         }
+        */
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864049
@@ -49,11 +52,14 @@ class ShareMenuTests: FeatureFlaggedTestBase {
         )
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2864048
-    func testShareNormalWebsiteMarkup() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466746
+    func testShareNormalWebsiteMarkup() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         app.launch()
         reachShareMenuLayoutAndSelectOption(option: "Markup")
         validateMarkupTool()
+        */
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864046
@@ -64,8 +70,10 @@ class ShareMenuTests: FeatureFlaggedTestBase {
         openNewTabAndValidateURLisPaste(url: url_3)
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2864073
-    func testShareWebsiteReaderModeReminders() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466769
+    func testShareWebsiteReaderModeReminders() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "apple-summarizer-feature")
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
         app.launchArguments.append(LaunchArguments.SkipAppleIntelligence)
@@ -81,30 +89,39 @@ class ShareMenuTests: FeatureFlaggedTestBase {
                 timeout: TIMEOUT_LONG
             )
         }
+        */
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2864082
-    func testShareWebsiteReaderModePrint() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466778
+    func testShareWebsiteReaderModePrint() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "apple-summarizer-feature")
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
         app.launchArguments.append(LaunchArguments.SkipAppleIntelligence)
         app.launch()
         reachReaderModeShareMenuLayoutAndSelectOption(option: "Print")
         validatePrintLayout()
+        */
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2864079
-    func testShareWebsiteReaderModeCopy() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466775
+    func testShareWebsiteReaderModeCopy() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "apple-summarizer-feature")
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
         app.launchArguments.append(LaunchArguments.SkipAppleIntelligence)
         app.launch()
         reachReaderModeShareMenuLayoutAndSelectOption(option: "Copy")
         openNewTabAndValidateURLisPaste(url: TestPages.mozillaBook)
+        */
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2864080
-    func testShareWebsiteReaderModeSendLink() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466776
+    func testShareWebsiteReaderModeSendLink() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "apple-summarizer-feature")
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
         app.launchArguments.append(LaunchArguments.SkipAppleIntelligence)
@@ -118,16 +135,20 @@ class ShareMenuTests: FeatureFlaggedTestBase {
             ],
             timeout: TIMEOUT_LONG
         )
+        */
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2864081
-    func testShareWebsiteReaderModeMarkup() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466777
+    func testShareWebsiteReaderModeMarkup() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "apple-summarizer-feature")
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
         app.launchArguments.append(LaunchArguments.SkipAppleIntelligence)
         app.launch()
         reachReaderModeShareMenuLayoutAndSelectOption(option: "Markup")
         validateMarkupTool()
+        */
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864065
@@ -138,11 +159,14 @@ class ShareMenuTests: FeatureFlaggedTestBase {
         validatePrintLayout()
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2864064
-    func testSharePdfFileMarkup() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4466760
+    func testSharePdfFileMarkup() throws {
+        throw XCTSkip("Moved out of the full functional test suite")
+        /*
         app.launch()
         reachShareMenuLayoutAndSelectOption(option: "Markup", url: pdfUrl)
         validateMarkupTool()
+        */
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864066
@@ -220,8 +244,10 @@ class ShareMenuTests: FeatureFlaggedTestBase {
             }
         }
         if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells[option])
-            app.collectionViews.cells[option].tapOnApp()
+            let optionCell = app.collectionViews.cells[option]
+            mozWaitForElementToExist(optionCell)
+            optionCell.waitForFrameToSettle()
+            optionCell.tapOnApp()
         } else {
             app.buttons[option].waitAndTap()
         }

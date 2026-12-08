@@ -15,7 +15,7 @@ final class IntroScreenManagerTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         prefs = MockProfilePrefs()
-        let mockProfile = MockProfile(databasePrefix: "IntroScreenManagerTests_")
+        let mockProfile = makeProfile()
         await DependencyHelperMock().bootstrapDependencies(injectedProfile: mockProfile)
     }
 
@@ -126,10 +126,9 @@ final class IntroScreenManagerTests: XCTestCase {
                                          shouldUseBrandRefreshConfiguration: Bool = true,
                                          shouldUseJapanConfiguration: Bool,
                                          enableVideoIntro: Bool = false) {
-        FxNimbus.shared.features.onboardingFrameworkFeature.with { appContext, _ in
+        FxNimbus.shared.features.onboardingFrameworkFeature.with { variables in
             OnboardingFrameworkFeature(
-                appContext,
-                UserDefaults.standard,
+                variables,
                 cards: [:],
                 conditions: ["ALWAYS": "true"],
                 dismissable: false,

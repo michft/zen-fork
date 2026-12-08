@@ -4,9 +4,10 @@
 
 import Common
 import Foundation
-import Shared
 import Localizations
+import Shared
 
+import struct MozillaAppServices.EnrolledExperiment
 import struct MozillaAppServices.NimbusAppSettings
 import class MozillaAppServices.NimbusBuilder
 import class MozillaAppServices.NimbusDisabled
@@ -284,12 +285,13 @@ enum Experiments {
                         category: .experiments
                     )
             })
-            .onApply(callback: { _ in
+            .onApply(callback: { nimbus in
                     DefaultLogger.shared.log(
                         "Nimbus enrollment and experiments application complete",
                         level: .info,
                         category: .experiments
                     )
+                    sendFeatureFlags(from: nimbus.getActiveExperiments())
             })
             .onFetch(callback: { _ in
                 DefaultLogger.shared.log(
@@ -325,6 +327,32 @@ enum Experiments {
         // This does its work on another thread, downloading the experiment recipes
         // for the next run. It should be the last thing we do before returning.
         nimbus.fetchExperiments()
+    }
+
+    /// Maps each feature ID to the branch slug the user is enrolled in. Features the user is not enrolled in are
+    /// omitted. When a feature is in both an experiment and a rollout, the experiment's branch wins since it is the
+    /// one that differentiates the user.
+    static func featureBranches(
+        from experiments: [EnrolledExperiment] = shared.getActiveExperiments()
+    ) -> [String: String] {
+        let rolloutsThenExperiments = experiments.sorted {
+            if $0.isRollout != $1.isRollout { return $0.isRollout }
+            return $0.slug > $1.slug
+        }
+
+        var featureBranches: [String: String] = [:]
+        for experiment in rolloutsThenExperiments {
+            for featureId in experiment.featureIds {
+                featureBranches[featureId] = experiment.branchSlug
+            }
+        }
+        return featureBranches
+    }
+
+    /// Attaches the enrolled feature branches to crash reports. Called each time Nimbus applies enrollments, at
+    /// startup and whenever they change mid-session, such as when the user opts out of studies.
+    static func sendFeatureFlags(from experiments: [EnrolledExperiment], to logger: Logger = DefaultLogger.shared) {
+        logger.setFeatureFlags(featureBranches(from: experiments))
     }
 }
 

@@ -11,8 +11,8 @@ import Redux
 import X509
 import Storage
 
-struct TPMenuUX {
-    struct UX {
+enum TPMenuUX {
+    enum UX {
         static let popoverTopDistance: CGFloat = 16
         static let horizontalMargin: CGFloat = 16
         static let viewCornerRadius: CGFloat = 8
@@ -32,7 +32,7 @@ struct TPMenuUX {
         }
         static let backgroundAlpha: CGFloat = 0.80
         static let novaBackgroundAlpha: CGFloat = 0.95
-        struct Line {
+        enum Line {
             static let height: CGFloat = 0.5
         }
     }
@@ -52,7 +52,6 @@ class TrackingProtectionViewController: UIViewController,
                                         StoreSubscriber,
                                         UIScrollViewDelegate {
     var themeManager: ThemeManager
-    var profile: Profile?
     var themeListenerCancellable: Any?
     var notificationCenter: NotificationProtocol
     let windowUUID: WindowUUID
@@ -62,6 +61,7 @@ class TrackingProtectionViewController: UIViewController,
     weak var trackingProtectionMenuDelegate: TrackingProtectionMenuDelegate?
 
     private var foxImageHeightConstraint: NSLayoutConstraint?
+    private var currentCustomMenuHeight: CGFloat = 0
 
     private lazy var scrollView: UIScrollView = .build { scrollView in
         scrollView.showsVerticalScrollIndicator = false
@@ -129,13 +129,11 @@ class TrackingProtectionViewController: UIViewController,
     // MARK: - View lifecycle
 
     init(viewModel: TrackingProtectionModel,
-         profile: Profile,
          windowUUID: WindowUUID,
          themeManager: ThemeManager = AppContainer.shared.resolve(),
          notificationCenter: NotificationProtocol = NotificationCenter.default,
          logger: Logger = DefaultLogger.shared) {
         self.model = viewModel
-        self.profile = profile
         self.windowUUID = windowUUID
         self.themeManager = themeManager
         self.notificationCenter = notificationCenter
@@ -189,6 +187,7 @@ class TrackingProtectionViewController: UIViewController,
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        updateMenuDetent()
         self.view.invalidateIntrinsicContentSize()
         if !hasSetPointOrigin {
             hasSetPointOrigin = true
@@ -228,12 +227,24 @@ class TrackingProtectionViewController: UIViewController,
                   let internalURL = InternalURL(url),
                   internalURL.isCertificateErrorURL,
                   let originalURL = internalURL.originalURLFromErrorPage {
-            CertificatesFetcher().getCertificates(for: originalURL) { certificates in
+            CertificatesFetcher().getCertificates(for: originalURL) { [weak self] certificates in
                 Task { @MainActor in
-                    self.model.certificates = certificates ?? []
+                    self?.model.certificates = certificates ?? []
                 }
             }
         }
+    }
+
+    private func updateMenuDetent() {
+        guard #available(iOS 16.0, *),
+              navigationController?.topViewController === self,
+              let sheet = navigationController?.sheetPresentationController ?? sheetPresentationController else { return }
+        let contentHeight = headerContainer.frame.maxY + scrollView.contentSize.height
+        guard abs(contentHeight - currentCustomMenuHeight) > 1 else { return }
+        currentCustomMenuHeight = contentHeight
+        sheet.detents = [.custom { context in
+            min(contentHeight, context.maximumDetentValue)
+        }]
     }
 
     private func setupView() {
@@ -315,8 +326,8 @@ class TrackingProtectionViewController: UIViewController,
         let scrollViewConstraints = [
             scrollView.topAnchor.constraint(equalTo: headerContainer.bottomAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ]
 
         constraints.append(contentsOf: scrollViewConstraints)
@@ -337,8 +348,8 @@ class TrackingProtectionViewController: UIViewController,
     private func setupHeaderView() {
         view.addSubview(headerContainer)
         let headerConstraints = [
-            headerContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            headerContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            headerContainer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            headerContainer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             headerContainer.topAnchor.constraint(
                 equalTo: view.safeAreaLayoutGuide.topAnchor,
                 constant: asPopover ? TPMenuUX.UX.popoverTopDistance : 0
@@ -356,11 +367,11 @@ class TrackingProtectionViewController: UIViewController,
         baseView.addSubviews(connectionDetailsHeaderView)
         let connectionHeaderConstraints = [
             connectionDetailsHeaderView.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor,
+                equalTo: baseView.leadingAnchor,
                 constant: TPMenuUX.UX.horizontalMargin
             ),
             connectionDetailsHeaderView.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor,
+                equalTo: baseView.trailingAnchor,
                 constant: -TPMenuUX.UX.horizontalMargin
             ),
             connectionDetailsHeaderView.topAnchor.constraint(
@@ -383,11 +394,11 @@ class TrackingProtectionViewController: UIViewController,
             trackersView.trailingAnchor.constraint(equalTo: trackersConnectionContainer.trailingAnchor),
             connectionStatusView.trailingAnchor.constraint(equalTo: trackersConnectionContainer.trailingAnchor),
             trackersConnectionContainer.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor,
+                equalTo: baseView.leadingAnchor,
                 constant: TPMenuUX.UX.horizontalMargin
             ),
             trackersConnectionContainer.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor,
+                equalTo: baseView.trailingAnchor,
                 constant: -TPMenuUX.UX.horizontalMargin
             ),
             trackersConnectionContainer.topAnchor.constraint(equalTo: connectionDetailsHeaderView.bottomAnchor),
@@ -399,6 +410,7 @@ class TrackingProtectionViewController: UIViewController,
         constraints.append(contentsOf: trackersConnectionConstraints)
         trackersView.trackersButtonCallback = { [weak self] in
             guard let self,
+                  model.selectedTab?.url?.isReaderModeURL == false,
                   let trackersBlocked = model.contentBlockerStats?.total,
                   trackersBlocked > 0 else {
                 return
@@ -411,13 +423,7 @@ class TrackingProtectionViewController: UIViewController,
             )
         }
         connectionStatusView.connectionStatusButtonCallback = { [weak self] in
-            guard let self else { return }
-
-            let isCertificateErrorPage = InternalURL(model.url)?.isCertificateErrorURL ?? false
-
-            guard InternalURL(model.url) == nil || isCertificateErrorPage else {
-                return
-            }
+            guard let self, model.shouldConnectionStatusBeTappable else { return }
 
             store.dispatch(
                 TrackingProtectionAction(
@@ -513,7 +519,7 @@ class TrackingProtectionViewController: UIViewController,
     }
 
     private func updateViewDetails() {
-        let headerIcon = FaviconImageViewModel(siteURLString: model.url.absoluteString,
+        let headerIcon = FaviconImageViewModel(siteURLString: model.originalURL.absoluteString,
                                                faviconCornerRadius: TPMenuUX.UX.faviconCornerRadius)
         headerContainer.setupDetails(subtitle: model.websiteTitle,
                                      title: model.displayTitle,
@@ -533,16 +539,10 @@ class TrackingProtectionViewController: UIViewController,
     }
 
     private func updateConnectionStatus() {
-        let isInternalCertErrorURL = InternalURL(model.url)?.isCertificateErrorURL ?? false
-        let origin = CertStore.origin(for: model.url) ?? ""
-        let isManuallyTrusted = profile?.certStore.hasCertificate(forOrigin: origin) ?? false
-        model.connectionSecure = model.selectedTab?.webView?.hasOnlySecureContent ?? false
         connectionStatusView.setConnectionStatus(image: model.getConnectionStatusImage(themeType: currentTheme().type),
                                                  text: model.connectionStatusString,
-                                                 isConnectionSecure: model.connectionSecure,
                                                  theme: currentTheme(),
-                                                 isInternalCertErrorURL: isInternalCertErrorURL,
-                                                 isManuallyTrusted: isManuallyTrusted)
+                                                 shouldBeTappable: model.shouldConnectionStatusBeTappable)
         connectionDetailsHeaderView.setupDetails(title: model.connectionDetailsTitle,
                                                  status: model.connectionDetailsHeader,
                                                  image: model.connectionDetailsImage)
@@ -630,16 +630,6 @@ class TrackingProtectionViewController: UIViewController,
         toggleView.adjustLayout()
         configureProtectionSettingsView()
 
-        if #available(iOS 16.0, *), UIDevice.current.userInterfaceIdiom == .phone {
-            headerContainer.layoutIfNeeded()
-            scrollView.layoutIfNeeded()
-            let contentHeight = headerContainer.frame.height + scrollView.contentSize.height
-            let customDetent = UISheetPresentationController.Detent.custom { context in
-                return contentHeight
-            }
-            self.sheetPresentationController?.detents = [customDetent]
-        }
-
         view.setNeedsLayout()
         view.layoutIfNeeded()
     }
@@ -671,7 +661,7 @@ class TrackingProtectionViewController: UIViewController,
 
     @objc
     func openSettingsTapped() {
-        let isContentBlockingConfigEnabled = profile?.prefs.boolForKey(ContentBlockingConfig.Prefs.EnabledKey) ?? true
+        let isContentBlockingConfigEnabled = model.isContentBlockingConfigEnabled
         if !isContentBlockingConfigEnabled {
             store.dispatch(
                 TrackingProtectionAction(windowUUID: self.windowUUID,
@@ -748,7 +738,7 @@ class TrackingProtectionViewController: UIViewController,
 
     // MARK: - Update Views
     private func updateProtectionViewStatus() {
-        let isContentBlockingConfigEnabled = profile?.prefs.boolForKey(ContentBlockingConfig.Prefs.EnabledKey) ?? true
+        let isContentBlockingConfigEnabled = model.isContentBlockingConfigEnabled
         if toggleView.toggleIsOn, isContentBlockingConfigEnabled {
             toggleView.setStatusLabelText(with: .Menu.EnhancedTrackingProtection.switchOnText,
                                           and: !isContentBlockingConfigEnabled)

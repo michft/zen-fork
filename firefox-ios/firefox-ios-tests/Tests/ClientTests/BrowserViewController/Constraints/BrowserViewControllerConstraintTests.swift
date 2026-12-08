@@ -244,6 +244,81 @@ final class BrowserViewControllerConstraintTests: BrowserViewControllerConstrain
         XCTAssertGreaterThan(searchIndex, contentIndex)
     }
 
+    func test_showSearchController_bottomToolbar_extendsUnderStatusBar() throws {
+        let subject = createSubject(isBottomSearchBar: true)
+        let searchController = createSearchController()
+        subject.searchController = searchController
+        defer { subject.destroySearchController() }
+
+        subject.showSearchController()
+
+        let topConstraint = try XCTUnwrap(searchControllerTopConstraint(in: subject, searchView: searchController.view))
+        XCTAssertTrue(topConstraint.secondItem === subject.view)
+        XCTAssertEqual(topConstraint.secondAttribute, .top)
+    }
+
+    func test_showThenHideSearchController_bottomToolbar_keepsViewOrder() {
+        let subject = createSubject(isBottomSearchBar: true)
+        let searchController = createSearchController()
+        subject.searchController = searchController
+        defer { subject.destroySearchController() }
+        let subviewsBefore = subject.view.subviews
+
+        subject.showSearchController()
+        subject.hideSearchController()
+
+        XCTAssertEqual(subject.view.subviews, subviewsBefore)
+    }
+
+    func test_showSearchController_topToolbar_startsBelowHeader() throws {
+        let subject = createSubject(isBottomSearchBar: false)
+        let searchController = createSearchController()
+        subject.searchController = searchController
+        defer { subject.destroySearchController() }
+
+        subject.showSearchController()
+
+        let topConstraint = try XCTUnwrap(searchControllerTopConstraint(in: subject, searchView: searchController.view))
+        XCTAssertTrue(topConstraint.secondItem === subject.header)
+        XCTAssertEqual(topConstraint.secondAttribute, .bottom)
+    }
+
+    func test_searchBarPositionDidChange_toTop_whileShowingSearch_movesSearchBelowHeader() throws {
+        // Rotating an iPhone to landscape moves the bottom address bar to the top.
+        let subject = createSubject(isBottomSearchBar: true)
+        let searchController = createSearchController()
+        subject.searchController = searchController
+        defer { subject.destroySearchController() }
+        subject.showSearchController()
+
+        subject.searchBarPositionDidChange(newSearchBarPosition: .top)
+
+        let topConstraint = try XCTUnwrap(searchControllerTopConstraint(in: subject, searchView: searchController.view))
+        XCTAssertTrue(topConstraint.secondItem === subject.header)
+        XCTAssertEqual(topConstraint.secondAttribute, .bottom)
+        drainMainQueue()
+    }
+
+    func test_searchBarPositionDidChange_toBottom_whileShowingSearch_extendsSearchUnderStatusBar() throws {
+        guard #available(iOS 17.0, *) else {
+            throw XCTSkip("traitOverrides requires iOS 17+")
+        }
+        // Rotating an iPhone back to portrait moves the address bar to the bottom again.
+        let subject = createSubject(isBottomSearchBar: false)
+        setDuoClosedTraits(on: subject)
+        let searchController = createSearchController()
+        subject.searchController = searchController
+        defer { subject.destroySearchController() }
+        subject.showSearchController()
+
+        subject.searchBarPositionDidChange(newSearchBarPosition: .bottom)
+
+        let topConstraint = try XCTUnwrap(searchControllerTopConstraint(in: subject, searchView: searchController.view))
+        XCTAssertTrue(topConstraint.secondItem === subject.view)
+        XCTAssertEqual(topConstraint.secondAttribute, .top)
+        drainMainQueue()
+    }
+
     func test_readerModeBar_hasConstraintsWhenPresent() {
         let subject = createSubject()
 
@@ -347,7 +422,83 @@ final class BrowserViewControllerConstraintTests: BrowserViewControllerConstrain
         XCTAssertGreaterThan(requiredConstraints.count, 0)
     }
 
+    // MARK: - Search Bar Position Tests
+
+    func test_searchBarPositionDidChange_toBottom_whenDuoExpanded_keepsAddressBarInHeader() throws {
+        guard #available(iOS 17.0, *) else {
+            throw XCTSkip("traitOverrides requires iOS 17+")
+        }
+        let subject = createSubject(isBottomSearchBar: false)
+        setDuoExpandedTraits(on: subject)
+
+        subject.searchBarPositionDidChange(newSearchBarPosition: .bottom)
+
+        XCTAssertFalse(subject.isBottomSearchBar)
+        XCTAssertTrue(subject.addressToolbarContainer.superview === subject.header)
+        drainMainQueue()
+    }
+
+    func test_searchBarPositionDidChange_toBottom_whenNotDuoExpanded_movesAddressBarToBottom() throws {
+        guard #available(iOS 17.0, *) else {
+            throw XCTSkip("traitOverrides requires iOS 17+")
+        }
+        let subject = createSubject(isBottomSearchBar: false)
+        setDuoClosedTraits(on: subject)
+
+        subject.searchBarPositionDidChange(newSearchBarPosition: .bottom)
+
+        XCTAssertTrue(subject.isBottomSearchBar)
+        XCTAssertTrue(subject.addressToolbarContainer.superview === subject.overKeyboardContainer)
+        drainMainQueue()
+    }
+
+    // MARK: - Progress Bar Placement Tests
+
+    func test_viewDidLayoutSubviews_withTabStripBelowAddressBar_anchorsProgressBarBelowTabStrip() throws {
+        let subject = createSubject(isBottomSearchBar: false)
+        let topTabsViewController = TopTabsViewController(tabManager: tabManager, profile: profile)
+        let addressIndex = try XCTUnwrap(subject.header.arrangedSubviews.firstIndex(of: subject.addressToolbarContainer))
+        subject.header.insertArrangedSubview(topTabsViewController.view, at: addressIndex + 1)
+        subject.topTabsViewController = topTabsViewController
+
+        subject.view.setNeedsLayout()
+        subject.view.layoutIfNeeded()
+
+        let isAnchoredBelowTabStrip = subject.header.constraints.contains {
+            $0.isActive &&
+            $0.firstItem is GradientProgressBar &&
+            $0.firstAttribute == .top &&
+            $0.secondItem === topTabsViewController.view &&
+            $0.secondAttribute == .bottom
+        }
+        XCTAssertTrue(isAnchoredBelowTabStrip)
+    }
+
     // MARK: - Helper Methods
+
+    @available(iOS 17.0, *)
+    private func setDuoExpandedTraits(on subject: BrowserViewController) {
+        subject.traitOverrides.userInterfaceIdiom = .phone
+        subject.traitOverrides.horizontalSizeClass = .regular
+        subject.traitOverrides.verticalSizeClass = .regular
+        subject.updateTraitsIfNeeded()
+    }
+
+    @available(iOS 17.0, *)
+    private func setDuoClosedTraits(on subject: BrowserViewController) {
+        subject.traitOverrides.userInterfaceIdiom = .phone
+        subject.traitOverrides.horizontalSizeClass = .compact
+        subject.traitOverrides.verticalSizeClass = .regular
+        subject.updateTraitsIfNeeded()
+    }
+
+    /// Lets trait change work that `BrowserViewController` queues on the main queue finish,
+    /// so it releases the subject before the memory leak check runs.
+    private func drainMainQueue() {
+        let drained = expectation(description: "Main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 1)
+    }
 
     private func isKeyboardSpacer(_ view: UIView) -> Bool {
         view.accessibilityIdentifier == AccessibilityIdentifiers.Browser.keyboardSpacer
@@ -390,6 +541,13 @@ final class BrowserViewControllerConstraintTests: BrowserViewControllerConstrain
             [.leading, .trailing, .bottom, .height].contains($0.firstAttribute)
         }
         return relevantConstraints.count
+    }
+
+    private func searchControllerTopConstraint(in subject: BrowserViewController,
+                                               searchView: UIView) -> NSLayoutConstraint? {
+        return subject.view.constraints.first {
+            $0.isActive && $0.firstItem === searchView && $0.firstAttribute == .top
+        }
     }
 
     private func createSearchController() -> SearchViewController {

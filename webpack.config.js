@@ -16,6 +16,7 @@ const AllFramesAtDocumentEnd = userScripts("./firefox-ios/Client/Frontend/UserCo
 const MainFrameAtDocumentStart = userScripts("./firefox-ios/Client/Frontend/UserContent/UserScripts/MainFrame/AtDocumentStart");
 const MainFrameAtDocumentEnd = userScripts("./firefox-ios/Client/Frontend/UserContent/UserScripts/MainFrame/AtDocumentEnd");
 const WebcompatAllFramesAtDocumentStart = userScripts("./firefox-ios/Client/Frontend/UserContent/UserScripts/AllFrames/WebcompatAtDocumentStart");
+const ProxyLeakGuardAllFramesAtDocumentStart = userScripts("./firefox-ios/Client/Frontend/UserContent/UserScripts/AllFrames/ProxyLeakGuardAtDocumentStart");
 const AutofillAllFramesAtDocumentStart = userScripts("./firefox-ios/Client/Frontend/UserContent/UserScripts/AllFrames/AutofillAtDocumentStart");
 const NightModeAllFramesAtDocumentStart = userScripts("./firefox-ios/Client/Frontend/UserContent/UserScripts/AllFrames/NightModeAtDocumentStart");
 const AddressFormManager = userScripts("./firefox-ios/Client/Frontend/UserContent/UserScripts/AddressFormManager");
@@ -44,11 +45,11 @@ for (let [name, files] of Object.entries(needsFirefoxFile)) {
 }
 
 // Custom plugin used to replace imports used in Desktop code that use uris:
-// resource://... with Assets/...
+// resource://... and moz-src://... with Assets/...
 // This is needed because aliases are not supported for URI imports.
 // See: https://github.com/webpack/webpack/issues/12792
 const CustomResourceURIWebpackPlugin =
-  new webpack.NormalModuleReplacementPlugin(/resource:(.*)/, function (
+  new webpack.NormalModuleReplacementPlugin(/^(?:resource|moz-src):(.*)/, function (
     resource
   ) {
     const issuer = path.basename(resource.contextInfo.issuer);
@@ -68,6 +69,7 @@ module.exports = {
     MainFrameAtDocumentStart,
     MainFrameAtDocumentEnd,
     WebcompatAllFramesAtDocumentStart,
+    ProxyLeakGuardAllFramesAtDocumentStart,
     NightModeAllFramesAtDocumentStart,
     AutofillAllFramesAtDocumentStart,
     AddressFormManager,

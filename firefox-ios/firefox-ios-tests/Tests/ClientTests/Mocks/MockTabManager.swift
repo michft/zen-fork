@@ -5,6 +5,7 @@
 import Foundation
 import WebKit
 import Common
+import TabDataStore
 import XCTest
 
 @testable import Client
@@ -33,9 +34,12 @@ class MockTabManager: TabManager {
     var privateTabs = [Tab]()
 
     var addTabsForURLsCalled = 0
+    var skipTabRestoreCalled = 0
     var addTabsURLs: [URL] = []
 
     var removeTabsByURLCalled = 0
+    var removeTabCalledWith: [TabUUID] = []
+    var removeAllTabsCalledWith: [Bool] = []
 
     var addTabWasCalled = false
     var notifyCurrentTabDidFinishLoadingCalled = 0
@@ -86,9 +90,13 @@ class MockTabManager: TabManager {
 
     func removeTabs(_ tabs: [Tab]) {}
 
-    func removeTab(_ tabUUID: TabUUID) {}
+    func removeTab(_ tabUUID: TabUUID) {
+        removeTabCalledWith.append(tabUUID)
+    }
 
-    func removeAllTabs(isPrivateMode: Bool) {}
+    func removeAllTabs(isPrivateMode: Bool) {
+        removeAllTabsCalledWith.append(isPrivateMode)
+    }
 
     func removeTabs(by urls: [URL]) {
         removeTabsByURLCalled += 1
@@ -110,6 +118,10 @@ class MockTabManager: TabManager {
 
     func restoreTabs() {}
 
+    func skipTabRestore() {
+        skipTabRestoreCalled += 1
+    }
+
     func getTabForUUID(uuid: String) -> Tab? {
         if let match = tabsByUUID[uuid] { return match }
         return tabForUUID
@@ -122,7 +134,7 @@ class MockTabManager: TabManager {
     func expireLoginAlerts() {}
 
     func addPopupForParentTab(profile: Profile, parentTab: Tab, configuration: WKWebViewConfiguration) -> Tab {
-        return Tab(profile: MockProfile(), windowUUID: windowUUID)
+        return Tab(profile: profile, windowUUID: windowUUID)
     }
 
     func makeToastFromRecentlyClosedUrls(_ recentlyClosedTabs: [Tab],
@@ -133,11 +145,18 @@ class MockTabManager: TabManager {
     func addTab(_ request: URLRequest?,
                 afterTab: Tab?,
                 zombie: Bool,
-                isPrivate: Bool
+                isPrivate: Bool,
+                groupID: TabGroupID?
     ) -> Tab {
         addTabWasCalled = true
         let isHomePage = request?.url?.absoluteString == "internal://local/about/home"
-        return MockTab(profile: MockProfile(), isPrivate: isPrivate, windowUUID: windowUUID, isHomePage: isHomePage)
+        return MockTab(
+            profile: MockProfile.unmanaged(),
+            isPrivate: isPrivate,
+            groupID: groupID,
+            windowUUID: windowUUID,
+            isHomePage: isHomePage
+        )
     }
 
     func backgroundRemoveAllTabs(isPrivate: Bool,
@@ -159,8 +178,37 @@ class MockTabManager: TabManager {
     }
     func offloadBackgroundWebViews() async {}
 
+    var tearDownWebViewsForProxyChangeCalled = 0
+    func tearDownWebViewsForProxyChange() async {
+        tearDownWebViewsForProxyChangeCalled += 1
+    }
+
+    var restoreSelectedTabForProxyChangeCalled = 0
+    func restoreSelectedTabForProxyChange() {
+        restoreSelectedTabForProxyChangeCalled += 1
+    }
+
     var restoreScreenshotCalls: [Tab] = []
     func restoreScreenshot(for tab: Tab) {
         restoreScreenshotCalls.append(tab)
+    }
+
+    var tabDataForWindowMergeResult: [TabData] = []
+    var tabDataForWindowMergeCalled = 0
+    func tabDataForWindowMerge() -> [TabData] {
+        tabDataForWindowMergeCalled += 1
+        return tabDataForWindowMergeResult
+    }
+
+    var addedWindowMergeTabData: [TabData] = []
+    var addTabsFromWindowMergeCalled = 0
+    func addTabs(fromWindowMergeData tabDataList: [TabData]) {
+        addTabsFromWindowMergeCalled += 1
+        addedWindowMergeTabData = tabDataList
+    }
+
+    var discardTabsMovedToAnotherWindowCalled = 0
+    func discardTabsMovedToAnotherWindow() {
+        discardTabsMovedToAnotherWindowCalled += 1
     }
 }

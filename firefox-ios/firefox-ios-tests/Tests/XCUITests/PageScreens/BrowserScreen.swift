@@ -27,6 +27,14 @@ final class BrowserScreen {
         BaseTestCase().mozWaitForValueContains(addressBar, value: value, timeout: timeout)
     }
 
+    /// Non-failing variant of `assertAddressBarContains`, for callers that retry when the page did not load.
+    func addressBarContains(_ value: String, timeout: TimeInterval = TIMEOUT) -> Bool {
+        let addressBar = sel.ADDRESS_BAR.element(in: app)
+        let predicate = NSPredicate(format: "value CONTAINS %@", value)
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: addressBar)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     /// Exact-match variant of `assertAddressBarContains`. Needed when the point of the assertion is
     /// that the toolbar shows *only* the domain: a substring check on the domain also passes when
     /// the full URL is displayed, so it could never catch the difference.
@@ -36,6 +44,18 @@ final class BrowserScreen {
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: addressBar)
         guard XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed else {
             XCTFail("Expected the address bar to show '\(expected)', found '\(addressBar.value as? String ?? "nil")'")
+            return
+        }
+    }
+
+    /// Typing over a selected URL replaces it, so the field starts with `typedText`, possibly followed by an
+    /// inline autocompletion, and none of `previousValue` is left.
+    func assertAddressBarReplaced(_ previousValue: String, byTyping typedText: String, timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToExist(addressBar, timeout: timeout)
+        let predicate = NSPredicate(format: "value BEGINSWITH %@ AND NOT (value CONTAINS %@)", typedText, previousValue)
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: addressBar)
+        guard XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed else {
+            XCTFail("Expected '\(typedText)' to replace '\(previousValue)', found '\(addressBar.value as? String ?? "nil")'")
             return
         }
     }
@@ -89,17 +109,88 @@ final class BrowserScreen {
         }
     }
 
-    private func assertUserAgentTextExists(_ text: String, timeout: TimeInterval = TIMEOUT) {
+    private func userAgentText(_ text: String) -> XCUIElement {
         let pred = NSPredicate(
             format: "elementType == %d AND label == %@",
             XCUIElement.ElementType.staticText.rawValue,
             text
         )
-        let query = app.webViews.descendants(matching: .staticText).matching(pred)
-        let element = query.firstMatch
+        return app.webViews.descendants(matching: .staticText).matching(pred).firstMatch
+    }
 
+    private func assertUserAgentTextExists(_ text: String, timeout: TimeInterval = TIMEOUT) {
+        let element = userAgentText(text)
         BaseTestCase().mozWaitForElementToExist(element, timeout: timeout)
         XCTAssertTrue(element.exists, "Expected UA text '\(text)' was not found in the web view.")
+    }
+
+    /// Asserts the page renders dark (Website Dark Mode on) or light, judged by the web view's average luminance.
+    func assertWebContentIs(dark isDark: Bool, timeout: TimeInterval = TIMEOUT) {
+        let webView = sel.WEB_VIEW.element(in: app)
+        BaseTestCase().mozWaitForElementToExist(webView, timeout: timeout)
+        let matches = webView.waitForLuminance(timeout: timeout) { isDark ? $0 < 0.35 : $0 > 0.65 }
+        let expected = isDark ? "dark" : "light"
+        XCTAssertTrue(matches, "The web content should be \(expected), luminance: \(webView.averageLuminance())")
+    }
+
+    /// Loads a UA test page and asserts the mobile UA, retrying once: a fresh-profile content blocker reload
+    /// cancels the first navigation. Remove the retry once https://github.com/mozilla-mobile/firefox-ios/issues/35933 is fixed.
+    func navigateToURLAndAssertMobileUserAgent(_ url: String, timeout: TimeInterval = TIMEOUT) {
+        navigateToURL(url)
+        let mobileUserAgent = userAgentText("MOBILE_UA")
+        if BaseTestCase().mozWaitForElementToExist(mobileUserAgent, timeout: timeout, failOnTimeout: false) {
+            return
+        }
+        navigateToURL(url)
+        assertMobileUserAgentIsDisplayed(timeout: timeout)
+    }
+
+    /// Loads the Example Domain test page and asserts it, retrying once for the same reason as
+    /// `navigateToURLAndAssertMobileUserAgent` (https://github.com/mozilla-mobile/firefox-ios/issues/35933).
+    func navigateToURLAndAssertExampleDomain(_ url: String, timeout: TimeInterval = TIMEOUT) {
+        navigateToURL(url)
+        if exampleDomainTextExists(timeout: timeout) {
+            return
+        }
+        navigateToURL(url)
+        assertExampleDomainTextExists(timeout: timeout)
+    }
+
+    /// Loads the Book of Mozilla test page and asserts it, retrying once for the same reason as
+    /// `navigateToURLAndAssertMobileUserAgent` (https://github.com/mozilla-mobile/firefox-ios/issues/35933).
+    func navigateToURLAndAssertBookOfMozilla(_ url: String, timeout: TimeInterval = TIMEOUT) {
+        navigateToURL(url)
+        if bookOfMozillaPageContentExists(timeout: timeout) {
+            return
+        }
+        navigateToURL(url)
+        assertBookOfMozillaPageDisplayed(timeout: timeout)
+    }
+
+    /// Loads `url` and, once loading finished (so a same-text page already in the tab can't pass), asserts `text`.
+    /// Retries once like `navigateToURLAndAssertMobileUserAgent` (https://github.com/mozilla-mobile/firefox-ios/issues/35933).
+    func openURLAndAssertPageText(_ url: String, text: String, timeout: TimeInterval = TIMEOUT) {
+        let pageText = sel.webViewText(text).element(in: app)
+        let reloadButton = ToolbarSelectors().RELOAD_BUTTON.element(in: app)
+        openURL(url)
+        if BaseTestCase().mozWaitForElementToExist(reloadButton, timeout: timeout, failOnTimeout: false),
+           BaseTestCase().mozWaitForElementToExist(pageText, timeout: timeout, failOnTimeout: false) {
+            return
+        }
+        openURL(url)
+        BaseTestCase().mozWaitForElementToExist(reloadButton, timeout: timeout)
+        BaseTestCase().mozWaitForElementToExist(pageText, timeout: timeout)
+    }
+
+    /// Loads `url` and asserts the address bar shows `host`, retrying once for the same reason as
+    /// `navigateToURLAndAssertMobileUserAgent` (https://github.com/mozilla-mobile/firefox-ios/issues/35933).
+    func navigateToURLAndAssertAddressBarContains(_ url: String, host: String, timeout: TimeInterval = TIMEOUT) {
+        navigateToURL(url)
+        if addressBarContains(host, timeout: timeout) {
+            return
+        }
+        navigateToURL(url)
+        assertAddressBarContains(value: host, timeout: timeout)
     }
 
     func assertDesktopUserAgentIsDisplayed(timeout: TimeInterval = TIMEOUT) {
@@ -160,12 +251,59 @@ final class BrowserScreen {
         webViewShowsText(containing: sel.BOOK_OF_MOZILLA_VERSE_TEXT.value, timeout: timeout)
     }
 
+    func assertExampleDomainPageDisplayed(timeout: TimeInterval = TIMEOUT) {
+        XCTAssertTrue(exampleDomainTextExists(timeout: timeout), "The Example Domain page should be displayed")
+    }
+
+    func assertBookOfMozillaPageDisplayed(timeout: TimeInterval = TIMEOUT) {
+        XCTAssertTrue(bookOfMozillaPageContentExists(timeout: timeout), "The Book of Mozilla page should be displayed")
+    }
+
     /// Scoped to the web view: an app-wide text search is also satisfied by a homepage tile or a tab
     /// label carrying the same page title, which cannot tell which page is on screen.
     private func webViewShowsText(containing text: String, timeout: TimeInterval) -> Bool {
         let predicate = NSPredicate(format: "label CONTAINS %@", text)
         let webViewText = app.webViews.staticTexts.containing(predicate).element(boundBy: 0)
         return BaseTestCase().mozWaitForElementToExist(webViewText, timeout: timeout, failOnTimeout: false)
+    }
+
+    func assertWebViewShowsText(containing text: String, timeout: TimeInterval = TIMEOUT) {
+        XCTAssertTrue(webViewShowsText(containing: text, timeout: timeout), "The web page should show '\(text)'")
+    }
+
+    /// Waits for the ad test page's article text with its ad placements `hidden` or shown, then checks the
+    /// state holds for a second, since turning on Block Ads reloads open tabs once its list is compiled.
+    func assertAdPlacementsAre(hidden: Bool, timeout: TimeInterval = TIMEOUT_LONG) {
+        let content = sel.webViewText(TestLabels.adPlacementsContent).element(in: app)
+        let placements = TestLabels.adPlacements.map { sel.webViewText($0).element(in: app) }
+        let pageInExpectedState = { content.exists && placements.allSatisfy { $0.exists != hidden } }
+
+        let reachesState = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in pageInExpectedState() },
+                                                     object: nil)
+        let leavesState = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !pageInExpectedState() },
+                                                    object: nil)
+        leavesState.isInverted = true
+        let settled = XCTWaiter().wait(for: [reachesState], timeout: timeout) == .completed
+            && XCTWaiter().wait(for: [leavesState], timeout: 1) == .completed
+
+        let visible = TestLabels.adPlacements.filter { sel.webViewText($0).element(in: app).exists }
+        XCTAssertTrue(settled,
+                      "Expected the ad placements to be \(hidden ? "hidden" : "shown"), page content shown: " +
+                      "\(content.exists), visible placements: \(visible)")
+    }
+
+    /// The previous/next tab address bars only exist with a bottom toolbar. They sit off-screen
+    /// and are never hittable, so only their existence can be checked.
+    func assertTabSwipeIndicators(previous: Bool, next: Bool, timeout: TimeInterval = TIMEOUT) {
+        let indicators = [(sel.ADDRESS_BAR_LEADING_SKELETON, previous), (sel.ADDRESS_BAR_TRAILING_SKELETON, next)]
+        for (selector, shouldExist) in indicators {
+            let indicator = selector.element(in: app)
+            if shouldExist {
+                BaseTestCase().mozWaitForElementToExist(indicator, timeout: timeout)
+            } else {
+                BaseTestCase().mozWaitForElementToNotExist(indicator, timeout: timeout)
+            }
+        }
     }
 
     func assertExampleDomainTextExists(timeout: TimeInterval = TIMEOUT) {
@@ -187,6 +325,14 @@ final class BrowserScreen {
             clearButton.tapUntilElementDisappears(clearButton),
             "The address bar was not cleared"
         )
+    }
+
+    func assertClearButtonExists(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToExist(clearButton, timeout: timeout)
+    }
+
+    func assertClearButtonDoesNotExist(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToNotExist(clearButton, timeout: timeout)
     }
 
     func tapClearButtonIfExists() {
@@ -238,6 +384,24 @@ final class BrowserScreen {
 
     func tapAddressBar() {
         addressBar.waitAndTap()
+    }
+
+    /// Drags the address bar onto `target`, holding it only one second so the tracking protection
+    /// menu does not open and cover the drop target.
+    func dragAddressBar(onto target: XCUIElement) {
+        BaseTestCase().waitForElementsToExist([addressBar, target])
+        let start = addressBar.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        let end = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 1, thenDragTo: end)
+    }
+
+    /// Drags the bottom address bar up to mid-screen, the release zone that opens the tab tray
+    /// rather than closing the tab.
+    func swipeUpOnAddressBar(timeout: TimeInterval = TIMEOUT) {
+        addressBar.mozWaitElementHittable(timeout: timeout)
+        let start = addressBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     /// Taps the "<" chevron shown next to the address bar while it is being edited.
@@ -293,6 +457,17 @@ final class BrowserScreen {
         urlElement.waitAndTap()
     }
 
+    /// The address bar shows only the host until it is edited, so the full URL is read in edit mode.
+    func assertLoadedURLStarts(with prefix: String, timeout: TimeInterval = TIMEOUT) {
+        tapOnAddressBar()
+        let startsWithPrefix = NSPredicate(format: "value BEGINSWITH %@", prefix)
+        let expectation = XCTNSPredicateExpectation(predicate: startsWithPrefix, object: addressBar)
+        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
+        let url = addressBar.value as? String ?? ""
+        XCTAssertEqual(result, .completed, "The URL should start with '\(prefix)', but was '\(url)'")
+        dismissURLBarOverlay()
+    }
+
     // Pastes the clipboard contents into the (already focused) address bar and asserts the resulting
     // value. Used to verify clipboard content in-app, avoiding the iOS 16+ cross-process paste prompt.
     func pasteAndAssertAddressBarContains(_ value: String) {
@@ -323,9 +498,30 @@ final class BrowserScreen {
         addressBar.typeText(text)
     }
 
+    /// Re-submits the address bar's current URL, which reloads the page.
+    func submitAddressBar() {
+        XCTAssertTrue(addressBar.tapUntilKeyboardFocused(), "The address bar never got keyboard focus")
+        addressBar.typeText("\n")
+    }
+
+    /// Asserts the address bar sits in the top or the bottom half of the screen.
+    func assertAddressBarPosition(atTop: Bool) {
+        BaseTestCase().mozWaitForElementToExist(addressBar)
+        let isInTopHalf = addressBar.frame.midY < app.frame.midY
+        XCTAssertEqual(isInTopHalf, atTop, "The address bar should be at the \(atTop ? "top" : "bottom")")
+    }
+
     func navigateToURL(_ url: String) {
         tapOnAddressBar()
         addressBar.typeText(url)
+        addressBar.typeText("\r")
+    }
+
+    /// Unlike `navigateToURL`, clears the field first, so typing over a loaded page cannot append to its URL.
+    func openURL(_ url: String) {
+        tapOnAddressBar()
+        clearAddressBarText()
+        addressBar.tapAndTypeTextWhenFocused(url)
         addressBar.typeText("\r")
     }
 
@@ -351,6 +547,19 @@ final class BrowserScreen {
 
     func assertCancelButtonOnUrlBarExists() {
         BaseTestCase().mozWaitForElementToExist(cancelButton)
+    }
+
+    func assertCancelButtonIsRightOfAddressBar() {
+        BaseTestCase().waitForElementsToExist([addressBar, cancelButton])
+        XCTAssertTrue(cancelButton.isRightOf(rightElement: addressBar),
+                      "The Cancel button should be on the right side of the address bar")
+    }
+
+    func scrollPageDown() {
+        let webView = app.webViews.firstMatch
+        BaseTestCase().mozWaitForElementToExist(webView)
+        webView.swipeUp()
+        webView.swipeUp()
     }
 
     func assertPrivateBrowsingLabelExist() {
@@ -379,8 +588,8 @@ final class BrowserScreen {
         XCTFail("The URL bar is still in editing mode after \(maxAttempts) Cancel taps")
     }
 
-    func assertRFCLinkExist(timeout: TimeInterval = TIMEOUT) {
-        BaseTestCase().mozWaitForElementToExist(sel.LINK_RFC_2606.element(in: app), timeout: timeout)
+    func assertReservedTLDNamesLinkExist(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToExist(sel.LINK_RESERVED_TLD_NAMES.element(in: app), timeout: timeout)
     }
 
     func addressToolbarContainValue(value: String) {
@@ -465,30 +674,45 @@ final class BrowserScreen {
         ])
     }
 
-    /// The close button is only built for the bottom-sheet style. The menu is a popover — which has
-    /// no close button — on iPad before iOS 26, so the expectation is skipped there.
-    func assertAddressBarContextMenuCloseButtonExists() {
-        if BaseTestCase().iPad() {
-            if #unavailable(iOS 26) { return }
-        }
-        BaseTestCase().mozWaitForElementToExist(sel.CONTEXT_MENU_CLOSE_BUTTON.element(in: app))
-    }
-
     func tapContextMenuCopyAddress() {
         sel.CONTEXT_MENU_COPY_ADDRESS.element(in: app).waitAndTap()
         BaseTestCase().mozWaitForElementToNotExist(sel.ADDRESS_BAR_CONTEXT_MENU.element(in: app))
     }
 
     func dismissAddressBarContextMenu() {
-        let closeButton = sel.CONTEXT_MENU_CLOSE_BUTTON.element(in: app)
-        if closeButton.mozWaitForElementToExist(timeout: TIMEOUT_PICKER_PROBE, failOnTimeout: false) {
-            closeButton.waitAndTap()
-        } else {
-            // iPad popover: dismissed by tapping outside it. The bottom of the screen is safe to
-            // tap because iPad has no bottom toolbar option and the fixture has no content there.
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
-        }
+        app.webViews["contentView"].waitAndTap()
         BaseTestCase().mozWaitForElementToNotExist(sel.ADDRESS_BAR_CONTEXT_MENU.element(in: app))
+    }
+
+    // MARK: - Web page text selection menu
+
+    /// Long presses a word on the web page, which selects it and shows the system edit menu.
+    func longPressWebPageWord(_ word: String, duration: TimeInterval = 3.0) {
+        let wordElement = sel.webPageElement(with: word).element(in: app)
+        BaseTestCase().mozWaitForElementToExist(wordElement)
+        wordElement.press(forDuration: duration)
+    }
+
+    func assertTextSelectionMenuShown(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToExist(sel.TEXT_SELECTION_MENU_COPY.element(in: app), timeout: timeout)
+    }
+
+    func tapTextSelectionMenuCopy() {
+        tapTextSelectionMenuItem(sel.TEXT_SELECTION_MENU_COPY)
+    }
+
+    func tapTextSelectionMenuShare() {
+        tapTextSelectionMenuItem(sel.TEXT_SELECTION_MENU_SHARE)
+    }
+
+    /// The edit menu only fits a few items, so page forward until the item is shown.
+    private func tapTextSelectionMenuItem(_ selector: Selector, maxPages: Int = 4) {
+        let item = selector.element(in: app)
+        let more = sel.TEXT_SELECTION_MENU_MORE.element(in: app)
+        for _ in 0..<maxPages where !item.mozWaitForElementToExist(timeout: TIMEOUT_PICKER_PROBE, failOnTimeout: false) {
+            more.waitAndTap()
+        }
+        item.waitAndTap()
     }
 
     func longPressLink(named linkName: String, duration: TimeInterval = 2.0) {
@@ -576,13 +800,104 @@ final class BrowserScreen {
         }
     }
 
-    func assertSponsoredResult(title: String, shouldExist: Bool = true, timeout: TimeInterval = TIMEOUT_LONG) {
+    enum SuggestKind {
+        case sponsored
+        case nonSponsored
+    }
+
+    /// - Parameter kind: only `.sponsored` asserts the "Sponsored" label, which is not scoped to the
+    /// row, so its absence cannot be asserted without tripping on other sponsored entries.
+    /// - Parameter suggestSectionExists: defaults to `shouldExist`; pass `true` when only one kind of
+    /// entry is filtered out and the section itself stays.
+    func assertSuggestResult(
+        title: String,
+        kind: SuggestKind,
+        shouldExist: Bool = true,
+        suggestSectionExists: Bool? = nil,
+        timeout: TimeInterval = TIMEOUT_LONG
+    ) {
+        assertWebElements(
+            shouldExist: suggestSectionExists ?? shouldExist,
+            sel.SEARCH_SETTINGS_BUTTON.element(in: app),
+            timeout: timeout
+        )
+        assertWebElements(shouldExist: shouldExist, app.staticTexts[title], timeout: timeout)
+
+        guard kind == .sponsored else { return }
+        assertWebElements(shouldExist: shouldExist, sel.SPONSORED_LABEL.element(in: app), timeout: timeout)
+    }
+
+    /// Searches for `term` and asserts the Firefox Suggest entry for `title` is offered. A suggest
+    /// query interrupted while the term is still being typed is dropped silently, hence the retyping.
+    func searchAndAssertSuggestResult(term: String, title: String, kind: SuggestKind, maxAttempts: Int = 3) {
+        for _ in 0..<maxAttempts {
+            searchFromAddressBar(term: term)
+            if app.staticTexts[title].mozWaitForElementToExist(timeout: 5, failOnTimeout: false) { break }
+        }
+        assertSuggestResult(title: title, kind: kind)
+    }
+
+    /// Asserts the non-sponsored `title` row directly follows the Firefox Suggest header, which holds
+    /// a single entry, and has no "Sponsored" description.
+    func assertNonSponsoredSuggestRowUI(title: String, timeout: TimeInterval = TIMEOUT) {
+        let header = sel.FIREFOX_SUGGEST_HEADER.element(in: app)
+        let row = app.tables.cells.containing(.staticText, identifier: title).firstMatch
+        assertWebElements(header, row, row.staticTexts[title])
+
+        // Search engine suggestions arriving late shift the table, so poll until the layout settles
+        let isDirectlyBelowHeader = NSPredicate { _, _ in abs(row.frame.minY - header.frame.maxY) <= 1 }
+        let expectation = XCTNSPredicateExpectation(predicate: isDirectlyBelowHeader, object: nil)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation], timeout: timeout),
+            .completed,
+            "The suggestion is not the row directly under the Firefox Suggest header"
+        )
+        assertWebElements(shouldExist: false, row.staticTexts[sel.SPONSORED_LABEL.value])
+    }
+
+    func assertFirefoxSuggestHeader(shouldExist: Bool = true, timeout: TimeInterval = TIMEOUT_LONG) {
+        assertWebElements(shouldExist: shouldExist, sel.FIREFOX_SUGGEST_HEADER.element(in: app), timeout: timeout)
+    }
+
+    /// Asserts on an address bar row backed by local data (browsing history or bookmarks), which is
+    /// listed by page title rather than under the Firefox Suggest section.
+    func assertSuggestionRow(titled title: String, shouldExist: Bool = true, timeout: TimeInterval = TIMEOUT_LONG) {
         assertWebElements(
             shouldExist: shouldExist,
-            sel.SEARCH_SETTINGS_BUTTON.element(in: app),
-            app.staticTexts[title],
-            sel.SPONSORED_LABEL.element(in: app),
+            sel.suggestionRow(titled: title).element(in: app),
             timeout: timeout
+        )
+    }
+
+    /// A late toolbar state update can reset the field right after the first keystroke ("ifa" for
+    /// "fifa"), so the term is cleared and retyped until the address bar starts with it.
+    func searchFromAddressBar(term: String, maxAttempts: Int = 3) {
+        let hasTerm = NSPredicate(format: "value BEGINSWITH %@", term)
+        for _ in 0..<maxAttempts {
+            addressBar.tapUntilKeyboardFocused()
+            clearAddressBarText()
+            typeOnSearchBar(text: term)
+            let expectation = XCTNSPredicateExpectation(predicate: hasTerm, object: addressBar)
+            if XCTWaiter().wait(for: [expectation], timeout: TIMEOUT_PICKER_PROBE) == .completed { return }
+        }
+    }
+
+    /// Like `openURL`, but retypes the URL until the field holds all of it, since a new tab can drop the
+    /// first keystroke and turn "http://host" into a lookup of the host "ttp".
+    func openTypedURL(_ url: String) {
+        searchFromAddressBar(term: url)
+        assertAddressBarValueEquals(url, timeout: TIMEOUT_PICKER_PROBE)
+        typeOnSearchBar(text: "\r")
+    }
+
+    /// Fails rather than returning with text still in the field, so a retry cannot append to the
+    /// previous term and search for "amazonamazon" instead.
+    private func clearAddressBarText() {
+        guard clearButton.mozWaitForElementToExist(timeout: TIMEOUT_PICKER_PROBE, failOnTimeout: false) else { return }
+        clearButton.waitAndTap()
+        XCTAssertTrue(
+            clearButton.waitUntilGone(),
+            "The address bar still holds text after tapping the clear button"
         )
     }
 
@@ -658,18 +973,42 @@ final class BrowserScreen {
         BaseTestCase().mozWaitForElementToExist(link, timeout: timeout)
     }
 
+    func tapLink(named name: String) {
+        let link = Selector.linkByLabel(name, description: "'\(name)' link in the web page", groups: ["browser"])
+        link.element(in: app).waitAndTap()
+    }
+
     func assertWebViewLinkTextExists(text: String, timeout: TimeInterval = TIMEOUT) {
         let linkText = app.webViews.links.staticTexts[text]
         BaseTestCase().mozWaitForElementToExist(linkText, timeout: timeout)
     }
 
-    func assertPrivateModeMessageCardExists(timeout: TimeInterval = TIMEOUT) {
-        let privateMessage = sel.PRIVATE_MODE_HOMEPAGE_TITLE.element(in: app)
-        BaseTestCase().mozWaitForElementToExist(privateMessage, timeout: timeout)
+    /// - Parameter verifyingCopy: also asserts the title and body text, which the presence of the
+    /// labels alone does not cover: an empty or wrong message still satisfies the identifiers.
+    func assertPrivateModeMessageCardExists(verifyingCopy: Bool = false, timeout: TimeInterval = TIMEOUT) {
+        let title = sel.PRIVATE_MODE_HOMEPAGE_TITLE.element(in: app)
+        BaseTestCase().mozWaitForElementToExist(title, timeout: timeout)
+        guard verifyingCopy else { return }
+
+        let body = sel.PRIVATE_MODE_HOMEPAGE_BODY.element(in: app)
+        BaseTestCase().mozWaitForElementToExist(body, timeout: timeout)
+        XCTAssertEqual(title.label, sel.PRIVATE_MODE_HOMEPAGE_TITLE_TEXT_EN, "Private homepage title copy changed")
+        XCTAssertEqual(body.label, sel.PRIVATE_MODE_HOMEPAGE_BODY_TEXT_EN, "Private homepage body copy changed")
     }
 
     func tapPrivateModeActivityLink() {
         sel.PRIVATE_MODE_HOMEPAGE_LINK.element(in: app).waitAndTap()
+    }
+
+    /// Taps Login on the cookie test page, which stores its login cookies, and waits for LOGGED_IN.
+    func logInOnCookiePage() {
+        let webview = app.webViews.firstMatch
+        webview.buttons["Login"].waitAndTap()
+        assertCookiePageLoggedIn()
+    }
+
+    func assertCookiePageLoggedIn() {
+        BaseTestCase().mozWaitForElementToExist(app.webViews.firstMatch.staticTexts["LOGGED_IN"])
     }
 
     func assertCookiePageLoaded() {

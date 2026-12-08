@@ -15,25 +15,22 @@ final class AppLaunchUtil: FeatureFlaggable, Sendable {
     private let profile: Profile
     private let introScreenManager: IntroScreenManager
     private let termsOfServiceManager: TermsOfServiceManager
+    private let installationTelemetryService: InstallationTelemetryService
 
     init(
         logger: Logger = DefaultLogger.shared,
-        profile: Profile
+        profile: Profile,
+        installationTelemetryService: InstallationTelemetryService = AppContainer.shared.resolve()
     ) {
         self.logger = logger
         self.profile = profile
+        self.installationTelemetryService = installationTelemetryService
         self.introScreenManager = IntroScreenManager(prefs: profile.prefs)
         self.termsOfServiceManager = TermsOfServiceManager(prefs: profile.prefs)
     }
 
     @MainActor
     func setUpPreLaunchDependencies() {
-        // If the 'Save logs to Files app on next launch' toggle
-        // is turned on in the Settings app, copy over old logs.
-        if DebugSettingsBundleOptions.saveLogsToDocuments {
-            logger.copyLogsToDocuments()
-        }
-
         // Tests can force a deterministic default-browser state; skip the system API so it isn't overwritten.
         if !ProcessInfo.processInfo.arguments.contains(LaunchArguments.ResetDefaultBrowserStatus) {
             DefaultBrowserUtility().processUserDefaultState(isFirstRun: introScreenManager.shouldShowIntroScreen)
@@ -49,24 +46,24 @@ final class AppLaunchUtil: FeatureFlaggable, Sendable {
         // Need to get "settings.sendCrashReports" this way so that Sentry can be initialized before getting the Profile.
         let sendCrashReports = NSUserDefaultsPrefs(prefix: "profile").boolForKey(AppConstants.prefSendCrashReports) ?? true
 
-        if termsOfServiceManager.isFeatureEnabled {
-            // Two cases:
-            // 1. when ToS screen has been presented and user accepted it
-            // 2. or when ToS screen is not presented because is not fresh install
-            let isTermsOfServiceAccepted = termsOfServiceManager.isAccepted || !introScreenManager.shouldShowIntroScreen
-            logger.setup(sendCrashReports: sendCrashReports && isTermsOfServiceAccepted)
-            if isTermsOfServiceAccepted {
-                TelemetryWrapper.shared.setup(profile: profile)
-                TelemetryWrapper.shared.recordStartUpTelemetry()
-            } else {
-                // If ToS are not accepted, we still need to setup the Contextual Identifier for
-                // the Unified Ads Sponsored tiles
-                TelemetryContextualIdentifier.setupContextId(isGleanMetricsAllowed: false)
-            }
-        } else {
-            logger.setup(sendCrashReports: sendCrashReports)
+        // Telemetry can start when ToS are disabled, accepted, or skipped for an existing installation.
+        let canInitializeTelemetry = !termsOfServiceManager.isFeatureEnabled
+            || termsOfServiceManager.isAccepted
+            || !introScreenManager.shouldShowIntroScreen
+
+        // Initialize app services ( including NSS ). Must be called before any other calls to rust components.
+        // In particular this must run before telemetry setup.
+        MozillaAppServices.initialize()
+
+        logger.setup(sendCrashReports: sendCrashReports && canInitializeTelemetry)
+        if canInitializeTelemetry {
             TelemetryWrapper.shared.setup(profile: profile)
+            installationTelemetryService.update()
             TelemetryWrapper.shared.recordStartUpTelemetry()
+        } else {
+            // If ToS are not accepted, we still need to setup the Contextual Identifier for
+            // the Unified Ads Sponsored tiles
+            TelemetryContextualIdentifier.setupContextId(isGleanMetricsAllowed: false)
         }
 
         setUserAgent()
@@ -75,14 +72,8 @@ final class AppLaunchUtil: FeatureFlaggable, Sendable {
 
         setMenuItems()
 
-        // Logs conversion activity and records any conversion events
-        let conversionActivityLogger = ConversionActivityLogger()
-        conversionActivityLogger.recordFirstDayAfterInstallTimestampIfNeeded()
-        conversionActivityLogger.recordActiveToday()
-        ConversionEventTracker().recordActivityEvents()
-
-        // Initialize app services ( including NSS ). Must be called before any other calls to rust components.
-        MozillaAppServices.initialize()
+        // Active days and conversion events are recorded when the app becomes active
+        ConversionActivityLogger().recordFirstDayAfterInstallTimestampIfNeeded()
 
         /// Migrate TermsOfService prefs to TermsOfUse prefs
         /// before Nimbus is initialized (should be available for experiments)
@@ -204,7 +195,7 @@ final class AppLaunchUtil: FeatureFlaggable, Sendable {
     /// enabled from greater than two to 2. See FXIOS-12704
     @MainActor
     private func migrateTopSitesRowNumbers() {
-        if featureFlagsProvider.isEnabled(.homepageSearchBar) {
+        if featureFlagsProvider.isEnabled(.homepageAnimatedCenterSearchBar) {
             let defaultNumber = TopSitesRowCountSettingsController.defaultNumberOfRows
             let userNumberOfTopSiteRows = profile.prefs.intForKey(
                 PrefsKeys.NumberOfTopSiteRows
