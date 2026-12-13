@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { RuleParser } from '@adguard/agtree/parser';
-import { QuoteUtils } from '@adguard/agtree';
+import { QuoteUtils } from '@adguard/agtree/utils';
 import { scriptlets, SCRIPTLETS_VERSION } from '@adguard/scriptlets';
 
 const sourceDirectory = new URL('../firefox-ios/Client/Frontend/UserContent/AdBlocking/', import.meta.url);

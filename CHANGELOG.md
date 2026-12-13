@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pin CI and release builds to Node 24.24.0 for the December security fixes.
+- Remove unused build-only Zod from the YouTube rule compiler dependency graph (GHSA-mrhx-c7xc-m3w5).
 - Update Python certifi locks to 2026.10.18 to remove compromised emSign CA trust (CVE-2026-144304).
 
 - Validate Firefox Account pairing URL schemes before entering Rust (GHSA-hrj5-67jp-wqp9).

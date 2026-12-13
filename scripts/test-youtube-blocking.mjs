@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { compileYouTubeRules } from './build-youtube-blocking.mjs';
+
+const parserImport = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    assert.ok(specifier !== 'zod' && !specifier.startsWith('zod/'), 'YouTube build must not load Zod');
+    return nextResolve(specifier, context);
+  },
+});
+const { compileYouTubeRules } = await import('./build-youtube-blocking.mjs');
+parserImport.deregister();
 
 test('rules run only on matching YouTube hosts and paths', () => {
   const script = compileYouTubeRules('[$path=/tv]youtube.com#%#globalThis.filtered = true;');

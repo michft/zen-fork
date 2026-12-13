@@ -202,6 +202,32 @@ package-cache hashes and embedded binary strings were inspected.
   iOS/iPadOS 27.2.1, observed on both default devices on 6 December.
   Node announced another High-severity security release for 9 December.
 
+## Weekly review 14 December 2026
+
+- **Build-only, fixed in CI:** Both workflows pin [Node 24.24.0](https://nodejs.org/en/blog/release/v24.24.0/)
+  for the December release, including High CVE-2026-143941, CVE-2026-143942,
+  CVE-2026-143943 and CVE-2026-143948. Local device build used the available
+  Node 24.22.3 cache with pnpm 11.28.13 and offline dependencies.
+- **Build-only, removed:** [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+  (High 8.2) matched Zod 3.24.4. The YouTube compiler uses AGTree's public parser and
+  utilities subpaths, so the workspace omits AGTree 4.2.1's unused Zod dependency.
+  The frozen offline install and YouTube tests pass without Zod. All 13 generated
+  JavaScript files are byte-identical before and after removing it.
+- **Potentially affected:** Cached iOS App Services and Glean binaries contain
+  `serde_json` 1.0.142 and 1.0.138, respectively. These match unscored
+  [RUSTSEC-2026-0649](https://osv.dev/vulnerability/RUSTSEC-2026-0649),
+  [0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) and
+  [0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html). Version 1.0.157
+  covers all three. The local App Services `megazord_ios` ARM64 Cargo feature graph
+  omits `raw_value`, and the inspected App Services callers lack typed boolean-map
+  decoding. Cached binary features and reachability remain unverified. Build-only
+  Nimbus also embeds 1.0.142, and vendored Sentry CLI 1.73.0 embeds 1.0.78, which
+  matches 0650. Refresh the binaries from reproducible, versioned inputs.
+- The cmark and App Services SQLite source/artifact hashes still verify. The old
+  `sprintf-js` patch stays retired after the advisory withdrawal. Mozilla lists no
+  Firefox iOS security release newer than 160. Apple lists iOS/iPadOS 27.2.1 as
+  current. WebKit comes from the device OS.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256
