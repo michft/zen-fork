@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rebase the fork to Firefox for iOS 162.1.
+- Adapt the uBlock Origin uAssets YouTube prefetch rule for the existing WebKit blocker.
+- Update DOMPurify to 3.5.1 and build-only cross-spawn to 7.1.1 and Terser to 5.51.3.
 - Pin CI and release builds to Node 24.24.0 for the December security fixes.
 - Remove unused build-only Zod from the YouTube rule compiler dependency graph (GHSA-mrhx-c7xc-m3w5).
 - Update Python certifi locks to 2026.10.18 to remove compromised emSign CA trust (CVE-2026-144304).

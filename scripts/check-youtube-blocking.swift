@@ -27,7 +27,10 @@ final class Harness: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
           console.warn = (...args) => { window.webkit.messageHandlers.harness.postMessage('WARN:' + args.join(' ')); originalWarn(...args); };
           const realResponse = {adPlacements:[1], playerAds:[2], adSlots:[3], streamingData:{formats:[1]}, videoDetails:{title:'fixture'}};
           window.fetch = async (input, init) => {
-            return new Response(JSON.stringify(realResponse), {headers:{'Content-Type':'application/json'}});
+            const response = String(input).includes('/navigation/')
+              ? {endpoint:{watchEndpoint:{unserializedPrefetchData:{playerResponse:realResponse}}}}
+              : realResponse;
+            return new Response(JSON.stringify(response), {headers:{'Content-Type':'application/json'}});
           };
         })();
         """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
@@ -47,6 +50,8 @@ final class Harness: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         window.addEventListener('load', async () => {
           const player = await fetch('/youtubei/v1/player?key=fixture').then(r => r.json());
           const untouched = await fetch('/youtubei/v1/other').then(r => r.json());
+          const prefetch = await fetch('/youtubei/v1/navigation/resolve_url?key=fixture').then(r => r.json());
+          const otherPrefetch = await fetch('/youtubei/v1/navigation/other?key=fixture').then(r => r.json());
           const expectedAds = \(expectAds ? "true" : "false");
           const adFields = ['adPlacements', 'playerAds', 'adSlots'];
           const hasAds = value => adFields.every((key, index) => JSON.stringify(value[key]) === '[' + (index + 1) + ']');
@@ -54,10 +59,13 @@ final class Harness: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
           const preservesVideo = value => JSON.stringify(value.streamingData) === '{"formats":[1]}' &&
             JSON.stringify(value.videoDetails) === '{"title":"fixture"}';
           const matches = value => (expectedAds ? hasAds(value) : noAds(value)) && preservesVideo(value);
+          const prefetchedPlayer = result => result.endpoint.watchEndpoint.unserializedPrefetchData.playerResponse;
           window.__harnessResult = {
             globals: matches(ytInitialPlayerResponse),
             fetch: matches(player),
             other: hasAds(untouched) && preservesVideo(untouched),
+            prefetch: matches(prefetchedPlayer(prefetch)),
+            otherPrefetch: hasAds(prefetchedPlayer(otherPrefetch)) && preservesVideo(prefetchedPlayer(otherPrefetch)),
           };
           window.webkit.messageHandlers.harness.postMessage(JSON.stringify(window.__harnessResult));
         });
@@ -81,7 +89,7 @@ final class Harness: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         }
         finished = true
         let results = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Bool]
-        if ["globals", "fetch", "other"].allSatisfy({ results?[$0] == true }) {
+        if ["globals", "fetch", "other", "prefetch", "otherPrefetch"].allSatisfy({ results?[$0] == true }) {
             print("YouTube blocking smoke: PASS")
             app.terminate(nil)
             return

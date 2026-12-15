@@ -1,4 +1,6 @@
 overrides:
   '@adguard/agtree@4.2.1>zod': '-'
   '@adguard/scriptlets@2.5.1>js-yaml': 3.15.2
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
   'fast-uri@<3.1.9': 3.1.9
+  'terser@>=5.0.0 <5.51.3': 5.51.3

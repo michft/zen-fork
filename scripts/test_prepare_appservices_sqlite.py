@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
@@ -25,12 +26,20 @@ def load_helper():
 CACHE = ROOT / load_helper().XCFRAMEWORK
 
 
+def write_artifact_metadata(root, helper, checksum):
+    path = root / helper.WORKSPACE_STATE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    artifact = {"targetName": "MozillaRustComponents", "source": {"checksum": checksum}}
+    path.write_text(json.dumps({"object": {"artifacts": [artifact]}}))
+
+
 class AppServicesSQLitePreparationTests(unittest.TestCase):
     def setUp(self):
         self.helper = load_helper()
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        write_artifact_metadata(self.root, self.helper, self.helper.ARTIFACT_CHECKSUM)
         self.binaries = {}
         slices = {}
         for name, (sdk, targets, _) in self.helper.SLICES.items():
@@ -49,6 +58,13 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
             binary.write_bytes(b"library " + self.helper.NEW_SOURCE_ID)
         with patch.object(self.helper, "tool", side_effect=AssertionError("unexpected tool use")):
             self.assertFalse(self.helper.apply(self.root))
+
+    def test_old_artifact_metadata_rejects_already_patched_libraries(self):
+        for binary in self.binaries.values():
+            binary.write_bytes(b"library " + self.helper.NEW_SOURCE_ID)
+        write_artifact_metadata(self.root, self.helper, "3b6ba6137e00e94bbb68ca61bd948bb99b79e2e5417c1cb9d20ac44dc3daa551")
+        with self.assertRaisesRegex(ValueError, "metadata does not match"):
+            self.helper.apply(self.root)
 
     def test_changed_app_services_library_is_rejected_without_edits(self):
         self.binaries["ios-arm64"].write_bytes(b"different App Services release")
@@ -168,6 +184,9 @@ int main(void) {
 
     @unittest.skipUnless(CACHE.is_dir(), "restore the App Services dependency cache")
     def test_real_libraries_are_rebuilt_once_and_keep_architectures(self):
+        metadata = self.root / self.helper.WORKSPACE_STATE
+        metadata.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / self.helper.WORKSPACE_STATE, metadata)
         members = {}
         original = True
         for name, (_, _, digest) in self.helper.SLICES.items():

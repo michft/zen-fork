@@ -228,6 +228,32 @@ package-cache hashes and embedded binary strings were inspected.
   Firefox iOS security release newer than 160. Apple lists iOS/iPadOS 27.2.1 as
   current. WebKit comes from the device OS.
 
+## Firefox iOS 162.1 update, 15 December 2026
+
+- Mozilla's released [Firefox iOS 162.1](https://github.com/mozilla-mobile/firefox-ios/releases)
+  is pinned at `336c73ae4e14582f94a6bfad5203dab19a62a14c`. The fork retains the
+  Firefox Account pairing URL guard and the reviewed Down cmark backports.
+- DOMPurify moves to 3.5.1 for [GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j)
+  and [GHSA-qm7q-q8h9-jg8q](https://github.com/advisories/GHSA-qm7q-q8h9-jg8q).
+  The build graph pins cross-spawn 7.1.1 and Terser 5.51.3 for
+  [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f) and
+  [GHSA-6jpm-p5cq-9q44](https://github.com/advisories/GHSA-6jpm-p5cq-9q44).
+  Node 24.24.0 and pnpm 11.28.13 were used locally.
+- Mozilla's checksum-verified App Services `164.0.20261203050238` binary still
+  embeds SQLite 3.50.2. Its iOS device and simulator slices are now accepted by
+  exact original hashes before the reviewed SQLite 3.54.1 replacement is applied.
+  Cached patched slices require the App Services 164 artifact checksum in SwiftPM
+  metadata. The Firefox application and simulator slices are covered.
+- The App Services 164 and Glean 71 device binaries still embed `serde_json`
+  1.0.142 and 1.0.150, respectively. Advisory feature use and reachability remain
+  unverified for the complete binaries. Glean's device binary now embeds `anyhow`
+  1.0.103. No first-party Swift caller of the affected `CryptoExtras` VOPRF or
+  scrypt APIs was found.
+- Apple shipped WebKit security fixes in [iOS and iPadOS 27.3](https://support.apple.com/en-us/150141).
+  Those fixes are supplied by the device OS.
+- Native GitHub CI needs a reviewed dependency snapshot for the 162.1 Swift pins
+  and Nimbus generator. The 19 October snapshot is for earlier pins.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256

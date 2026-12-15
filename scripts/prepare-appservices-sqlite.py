@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -22,17 +23,19 @@ OLD_SOURCE_ID = b"2025-06-28 14:00:48 2af157d77fb1304a74176eaee7fbc7c7e932d946bf
 NEW_SOURCE_ID = b"2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
 XCFRAMEWORK = Path(".build/SourcePackages/artifacts/mozillarustcomponents/MozillaRustComponents/"
                    "MozillaRustComponents.xcframework")
+WORKSPACE_STATE = Path(".build/SourcePackages/workspace-state.json")
+ARTIFACT_CHECKSUM = "c023ad32145fd89fc819fef4e0aa78a5e7a927d2f40f7719db07ad229473f76b"
 MEMBER = "c877a2978823c39d-sqlite3.o"
-# App Services 158.0.20260911050252 slices: (SDK, architecture targets, original SHA-256).
+# App Services 164.0.20261203050238 slices: (SDK, architecture targets, original SHA-256).
 SLICES = {
     "ios-arm64": (
         "iphoneos", {"arm64": "arm64-apple-ios15.0"},
-        "f77758625fa9d3821840632722051363649ba8e26e9f46e81c540ce55de1e02a",
+        "df9539f7f488105c581c59fd7e32b0058ec5443f16e42580304a78646db3f6a8",
     ),
     "ios-arm64_x86_64-simulator": (
         "iphonesimulator",
         {"x86_64": "x86_64-apple-ios15.0-simulator", "arm64": "arm64-apple-ios15.0-simulator"},
-        "4befae872422711fd57405b839b31b4fd05fef07efdd00428a6011d4c914be48",
+        "e7cd6e773b32b9e581bca5451a2e5762e5ba081c9e07a5e352e7e3d4a1953070",
     ),
 }
 # libsqlite3-sys 0.35.0 bundled build flags plus rusqlite's unlock_notify feature, as App Services uses them.
@@ -142,6 +145,13 @@ def apply(root=ROOT):
     framework = root / XCFRAMEWORK
     if not framework.is_dir() or not framework.resolve().is_relative_to(root):
         raise ValueError("Missing App Services xcframework; restore the pinned dependency cache first")
+    state_path = root / WORKSPACE_STATE
+    if not state_path.is_file():
+        raise ValueError("Missing App Services artifact metadata; resolve the pinned dependency first")
+    artifacts = json.loads(state_path.read_text())["object"]["artifacts"]
+    if not any(artifact["targetName"] == "MozillaRustComponents"
+               and artifact["source"].get("checksum") == ARTIFACT_CHECKSUM for artifact in artifacts):
+        raise ValueError("App Services artifact metadata does not match the pinned checksum")
     binaries = {}
     for name, (_, _, original) in SLICES.items():
         binary = framework / name / "MozillaRustComponents.framework/MozillaRustComponents"
@@ -184,7 +194,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         changed = apply(args.root)
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"App Services SQLite preparation failed: {error}", file=sys.stderr)
         return 1
     print("App Services SQLite 3.54.1 rebuilt." if changed else "App Services SQLite 3.54.1 already verified.")

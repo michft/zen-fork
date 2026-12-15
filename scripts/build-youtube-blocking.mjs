@@ -50,6 +50,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const rules = readFileSync(new URL('youtube-filter-rules.txt', sourceDirectory), 'utf8');
   const license = readFileSync(new URL('LICENSE', sourceDirectory), 'utf8');
   const output = new URL('../firefox-ios/Client/Assets/YouTubeAdBlocking.js', import.meta.url);
-  writeFileSync(output, `/*! AdGuard Scriptlets ${SCRIPTLETS_VERSION} and AdGuard YouTube filters.\n${license}\n*/\n${compileYouTubeRules(rules)}`);
+  writeFileSync(output, `/*! AdGuard Scriptlets ${SCRIPTLETS_VERSION}, AdGuard YouTube filters, and uBlock Origin uAssets.\n${license}\n*/\n${compileYouTubeRules(rules)}`);
   console.log(`Generated ${fileURLToPath(output)}`);
 }

@@ -46,3 +46,29 @@ test('complete pinned snapshot compiles and leaves unrelated pages untouched', (
   const rules = readFileSync(new URL('../firefox-ios/Client/Frontend/UserContent/AdBlocking/youtube-filter-rules.txt', import.meta.url), 'utf8');
   runInNewContext(compileYouTubeRules(rules), { location: new URL('https://example.org/') });
 });
+
+test('YouTube resolve_url prefetch removes ad fields and preserves video data', async () => {
+  const rules = readFileSync(new URL('../firefox-ios/Client/Frontend/UserContent/AdBlocking/youtube-filter-rules.txt', import.meta.url), 'utf8');
+  const script = compileYouTubeRules(rules);
+  const video = { streamingData: { formats: [1] }, videoDetails: { title: 'fixture' } };
+  const response = { ...video, playerAds: [1], adPlacements: [2], adSlots: [3] };
+  const fixture = { endpoint: { watchEndpoint: { unserializedPrefetchData: { playerResponse: response } } } };
+
+  for (const [host, path, expected] of [
+    ['www.youtube.com', '/youtubei/v1/navigation/resolve_url?key=fixture', video],
+    ['m.youtube.com', '/youtubei/v1/navigation/resolve_url?key=fixture', video],
+    ['www.youtube-nocookie.com', '/youtubei/v1/navigation/resolve_url?key=fixture', video],
+    ['www.youtube.com', '/youtubei/v1/navigation/resolve_url_other?key=fixture', response],
+    ['music.youtube.com', '/youtubei/v1/navigation/resolve_url?key=fixture', response],
+    ['example.org', '/youtubei/v1/navigation/resolve_url?key=fixture', response],
+  ]) {
+    const location = new URL(`https://${host}/watch`);
+    const context = {
+      location, Request, Response, URL,
+      fetch: async () => new Response(JSON.stringify(fixture)),
+    };
+    runInNewContext(`globalThis.window = globalThis; globalThis.Window = class Window {}; ${script}`, context);
+    const result = await context.fetch(new URL(path, location).href).then(value => value.json());
+    assert.deepEqual(result.endpoint.watchEndpoint.unserializedPrefetchData.playerResponse, expected, host + path);
+  }
+});
