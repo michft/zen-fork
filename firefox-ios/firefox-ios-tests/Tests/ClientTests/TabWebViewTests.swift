@@ -63,7 +63,7 @@ class TabWebViewTests: XCTestCaseRootViewController, UIGestureRecognizerDelegate
     }
 
     func testTabWebView_usesDesktopDefaults() throws {
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.createWebview(configuration: configuration)
 
         let webView = try XCTUnwrap(tab.webView)
@@ -78,7 +78,7 @@ class TabWebViewTests: XCTestCaseRootViewController, UIGestureRecognizerDelegate
         defer {
             Tab.ChangeUserAgent.updateDomainList(forUrl: url, isChangedUA: !mobileChangedUA, isPrivate: false)
         }
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.url = url
         tab.createWebview(configuration: configuration)
 

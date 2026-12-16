@@ -26,11 +26,35 @@ def load_helper():
 CACHE = ROOT / load_helper().XCFRAMEWORK
 
 
-def write_artifact_metadata(root, helper, checksum):
-    path = root / helper.WORKSPACE_STATE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    artifact = {"targetName": "MozillaRustComponents", "source": {"checksum": checksum}}
-    path.write_text(json.dumps({"object": {"artifacts": [artifact]}}))
+def make_ar(members):
+    out = bytearray(b"!<arch>\n")
+    for name, payload in members:
+        encoded = name.encode("ascii")
+        if len(encoded) > 16 or " " in name:
+            body = encoded + payload
+            field = f"#1/{len(encoded)}".ljust(16).encode("ascii")
+        else:
+            body = payload
+            field = name.ljust(16).encode("ascii")
+        header = field + b"0           0     0     100644  " + f"{len(body):<10}".encode("ascii") + b"`\n"
+        out.extend(header)
+        out.extend(body)
+        if len(body) & 1:
+            out.append(0x0A)
+    return bytes(out)
+
+
+def write_artifact_metadata(root, helper, checksum, path=None, identity="mozillarustcomponents"):
+    path_value = str((root / helper.XCFRAMEWORK).resolve()) if path is None else path
+    metadata_path = root / helper.WORKSPACE_STATE
+    metadata_path.parent.mkdir(parents=True, exist_ok=True)
+    artifact = {
+        "packageRef": {"identity": identity},
+        "targetName": "MozillaRustComponents",
+        "source": {"checksum": checksum},
+        "path": path_value,
+    }
+    metadata_path.write_text(json.dumps({"object": {"artifacts": [artifact]}}))
 
 
 class AppServicesSQLitePreparationTests(unittest.TestCase):
@@ -39,29 +63,40 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        write_artifact_metadata(self.root, self.helper, self.helper.ARTIFACT_CHECKSUM)
         self.binaries = {}
         slices = {}
+        digests = {}
         for name, (sdk, targets, _) in self.helper.SLICES.items():
             binary = self.root / self.helper.XCFRAMEWORK / name / "MozillaRustComponents.framework/MozillaRustComponents"
             binary.parent.mkdir(parents=True)
-            binary.write_bytes(b"library " + self.helper.OLD_SOURCE_ID + name.encode())
+            other = b"other object " + name.encode()
+            sqlite = b"\xcf\xfa\xed\xfe" + self.helper.OLD_SOURCE_ID
+            binary.write_bytes(make_ar([("other.o", other), (self.helper.MEMBER, sqlite)]))
             self.binaries[name] = binary
             slices[name] = (sdk, targets, hashlib.sha256(binary.read_bytes()).hexdigest())
+            digests[name] = self.helper._non_sqlite_digest_and_sqlite_members(binary.read_bytes())[0]
+        write_artifact_metadata(self.root, self.helper, self.helper.ARTIFACT_CHECKSUM)
         self.helper.SLICES = slices
+        self.helper.NON_SQLITE_DIGESTS = digests
 
     def contents(self):
         return {name: binary.read_bytes() for name, binary in self.binaries.items()}
 
+    def write_patched(self, extra_other=b"", option_set=None):
+        options = sorted(self.helper.PATCHED_OPTIONS if option_set is None else option_set)
+        options_bytes = b"\x00" + "\x00".join(options).encode() + b"\x00"
+        for name, binary in self.binaries.items():
+            other = b"other object " + name.encode() + extra_other
+            sqlite = b"\xcf\xfa\xed\xfe" + self.helper.NEW_SOURCE_ID + options_bytes
+            binary.write_bytes(make_ar([("other.o", other), (self.helper.MEMBER, sqlite)]))
+
     def test_patched_libraries_are_verified_without_tools(self):
-        for binary in self.binaries.values():
-            binary.write_bytes(b"library " + self.helper.NEW_SOURCE_ID)
+        self.write_patched()
         with patch.object(self.helper, "tool", side_effect=AssertionError("unexpected tool use")):
             self.assertFalse(self.helper.apply(self.root))
 
     def test_old_artifact_metadata_rejects_already_patched_libraries(self):
-        for binary in self.binaries.values():
-            binary.write_bytes(b"library " + self.helper.NEW_SOURCE_ID)
+        self.write_patched()
         write_artifact_metadata(self.root, self.helper, "3b6ba6137e00e94bbb68ca61bd948bb99b79e2e5417c1cb9d20ac44dc3daa551")
         with self.assertRaisesRegex(ValueError, "metadata does not match"):
             self.helper.apply(self.root)
@@ -129,6 +164,93 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
             self.assertEqual(names, ["prepare-down-security.py", "prepare-appservices-sqlite.py"], script)
             self.assertEqual(roots, [self.root, self.root], script)
 
+    def test_symlinked_framework_is_rejected(self):
+        real_framework = self.root / "outside-framework"
+        link = self.root / self.helper.XCFRAMEWORK
+        shutil.move(link, real_framework)
+        link.symlink_to(real_framework)
+        with self.assertRaises(ValueError):
+            self.helper.apply(self.root)
+
+    def test_metadata_symlink_is_rejected(self):
+        target = self.root / "real-workspace-state.json"
+        link = self.root / self.helper.WORKSPACE_STATE
+        shutil.move(link, target)
+        link.symlink_to(target)
+        with self.assertRaises(ValueError):
+            self.helper.apply(self.root)
+
+    def test_malformed_metadata_is_rejected_cleanly(self):
+        metadata = self.root / self.helper.WORKSPACE_STATE
+        for payload in (
+            "{not json",
+            "[]",
+            json.dumps({"object": []}),
+            json.dumps({"object": {"artifacts": "bad"}}),
+            json.dumps({"object": {"artifacts": [None, {"targetName": "MozillaRustComponents", "source": "bad"}]}}),
+        ):
+            metadata.write_text(payload)
+            with self.assertRaises(ValueError):
+                self.helper.apply(self.root)
+            self.assertEqual(self.helper.main(["--root", str(self.root)]), 1)
+
+    def test_mismatched_artifact_path_is_rejected(self):
+        wrong_framework = self.root / "other/MozillaRustComponents.xcframework"
+        wrong_framework.mkdir(parents=True)
+        write_artifact_metadata(self.root, self.helper, self.helper.ARTIFACT_CHECKSUM, path=str(wrong_framework.resolve()))
+        with self.assertRaises(ValueError):
+            self.helper.apply(self.root)
+
+    def test_modified_patched_library_is_rejected(self):
+        for binary in self.binaries.values():
+            binary.write_bytes(b"library " + self.helper.NEW_SOURCE_ID)
+        before = self.contents()
+        with self.assertRaisesRegex(ValueError, "review the SQLite replacement"):
+            self.helper.apply(self.root)
+        self.assertEqual(self.contents(), before)
+
+        self.write_patched(extra_other=b"tampered")
+        before = self.contents()
+        with self.assertRaisesRegex(ValueError, "review the SQLite replacement"):
+            self.helper.apply(self.root)
+        self.assertEqual(self.contents(), before)
+
+        self.write_patched(option_set=set(self.helper.PATCHED_OPTIONS) - {"ENABLE_FTS5"})
+        before = self.contents()
+        with self.assertRaisesRegex(ValueError, "review the SQLite replacement"):
+            self.helper.apply(self.root)
+        self.assertEqual(self.contents(), before)
+
+    def test_invalid_artifact_paths_and_identities_are_rejected(self):
+        metadata = self.root / self.helper.WORKSPACE_STATE
+        framework_resolved = (self.root / self.helper.XCFRAMEWORK).resolve()
+        bad_dotdot = f"{framework_resolved.parent}/missing/../MozillaRustComponents.xcframework"
+        for path_value, identity in (
+            ("MozillaRustComponents.xcframework", "mozillarustcomponents"),
+            (bad_dotdot, "mozillarustcomponents"),
+            (str(framework_resolved), "wrong-package"),
+        ):
+            write_artifact_metadata(self.root, self.helper, self.helper.ARTIFACT_CHECKSUM,
+                                    path=path_value, identity=identity)
+            with self.assertRaises(ValueError):
+                self.helper.apply(self.root)
+
+        valid_record = {
+            "packageRef": {"identity": "mozillarustcomponents"},
+            "targetName": "MozillaRustComponents",
+            "source": {"checksum": self.helper.ARTIFACT_CHECKSUM},
+            "path": str(framework_resolved),
+        }
+        conflicting_record = {
+            "packageRef": {"identity": "other"},
+            "targetName": "MozillaRustComponents",
+            "source": {"checksum": "0" * 64},
+            "path": str(self.root / "other"),
+        }
+        metadata.write_text(json.dumps({"object": {"artifacts": [valid_record, conflicting_record]}}))
+        with self.assertRaises(ValueError):
+            self.helper.apply(self.root)
+
 @unittest.skipUnless(os.environ.get("APPSERVICES_SQLITE_INTEGRATION") == "1" and shutil.which("xcrun"),
                      "set APPSERVICES_SQLITE_INTEGRATION=1 with Xcode installed")
 class AppServicesSQLiteIntegrationTests(unittest.TestCase):
@@ -186,7 +308,8 @@ int main(void) {
     def test_real_libraries_are_rebuilt_once_and_keep_architectures(self):
         metadata = self.root / self.helper.WORKSPACE_STATE
         metadata.parent.mkdir(parents=True)
-        shutil.copyfile(ROOT / self.helper.WORKSPACE_STATE, metadata)
+        text = (ROOT / self.helper.WORKSPACE_STATE).read_text()
+        metadata.write_text(text.replace(str(ROOT), str(self.root)))
         members = {}
         original = True
         for name, (_, _, digest) in self.helper.SLICES.items():

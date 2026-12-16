@@ -378,13 +378,13 @@ final class WebCompatReportDataCollectorTests: XCTestCase {
     }
 
     func test_adBlockerState_defaultsToEnabledWhenPreferenceIsAbsent() {
-        let prefs = MockProfile().prefs
+        let prefs = makeProfile().prefs
 
         XCTAssertTrue(WebCompatAdBlockerStateProvider().isAdBlockerEnabled(prefs: prefs))
     }
 
     func test_adBlockerState_respectsExplicitlyDisabledPreference() {
-        let prefs = MockProfile().prefs
+        let prefs = makeProfile().prefs
         prefs.setBool(false, forKey: PrefsKeys.BlockAds)
 
         XCTAssertFalse(WebCompatAdBlockerStateProvider().isAdBlockerEnabled(prefs: prefs))

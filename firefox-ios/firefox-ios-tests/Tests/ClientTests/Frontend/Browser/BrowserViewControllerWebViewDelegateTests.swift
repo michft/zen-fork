@@ -1008,4 +1008,60 @@ class BrowserViewControllerWebViewDelegateTests: XCTestCase {
 
         XCTAssertNil(contextHelper.elements, "The telemetry refactor must not change the existing reset behavior")
     }
+
+    @MainActor
+    func testShouldOpenExternalAppForPopup_defaultsToBlockedWhenPreferenceUnset() throws {
+        let subject = createSubject()
+        let url = try XCTUnwrap(URL(string: "https://www.example.com"))
+
+        XCTAssertNil(profile.prefs.boolForKey(PrefsKeys.BlockOpeningExternalApps))
+        XCTAssertFalse(subject.shouldOpenExternalAppForPopup(canOpenExternalApp: true, url: url))
+    }
+
+    @MainActor
+    func testShouldOpenExternalAppForPopup_blocksWhenPreferenceEnabled() throws {
+        let subject = createSubject()
+        let url = try XCTUnwrap(URL(string: "https://www.example.com"))
+        profile.prefs.setBool(true, forKey: PrefsKeys.BlockOpeningExternalApps)
+
+        XCTAssertFalse(subject.shouldOpenExternalAppForPopup(canOpenExternalApp: true, url: url))
+    }
+
+    @MainActor
+    func testShouldOpenExternalAppForPopup_allowsOnlyWhenPreferenceDisabledAndExternalAppAvailable() throws {
+        let subject = createSubject()
+        let url = try XCTUnwrap(URL(string: "https://www.example.com"))
+        profile.prefs.setBool(false, forKey: PrefsKeys.BlockOpeningExternalApps)
+
+        XCTAssertTrue(subject.shouldOpenExternalAppForPopup(canOpenExternalApp: true, url: url))
+        XCTAssertFalse(subject.shouldOpenExternalAppForPopup(canOpenExternalApp: false, url: url))
+        XCTAssertFalse(subject.shouldOpenExternalAppForPopup(canOpenExternalApp: true, url: nil))
+    }
+
+    @MainActor
+    func testWebViewCreateWebView_opensPopupTabWhenExternalAppPreferenceUnsetOrBlocked() throws {
+        let url = try XCTUnwrap(URL(string: "https://www.example.com"))
+        for blockPreference in [nil, true] as [Bool?] {
+            if let blockPreference {
+                profile.prefs.setBool(blockPreference, forKey: PrefsKeys.BlockOpeningExternalApps)
+            } else {
+                profile.prefs.removeObjectForKey(PrefsKeys.BlockOpeningExternalApps)
+            }
+            let subject = createSubject()
+            let tab = createTab()
+            tabManager.tabs = [tab]
+            let webView = try XCTUnwrap(tab.webView)
+
+            _ = subject.webView(
+                webView,
+                createWebViewWith: WKWebViewConfiguration(),
+                for: MockNavigationAction(url: url, type: .linkActivated),
+                windowFeatures: WKWindowFeatures()
+            )
+
+            XCTAssertEqual(tabManager.lastSelectedTabs.count, 1)
+            XCTAssertEqual(tabManager.lastSelectedTabs.first?.url, URL(string: "about:blank"))
+            tabManager.lastSelectedTabs.removeAll()
+        }
+    }
 }

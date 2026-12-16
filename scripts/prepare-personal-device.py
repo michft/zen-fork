@@ -64,12 +64,13 @@ def prepare(team: str, bundle_id: str, configuration: str = "Debug") -> Path:
                   if obj["isa"] == "PBXNativeTarget" and obj["name"] == "Client")
     extensions = {key for key, obj in objects.items()
                   if ".app-extension" in obj.get("productType", "")}
+    stripped_phases = {"Embed App Extensions", "Add Browser Data Transfer Activities"}
+    if configuration == "Release":
+        stripped_phases.add("Swiftlint")
     client["dependencies"] = [key for key in client["dependencies"]
                               if objects[key].get("target") not in extensions]
     client["buildPhases"] = [key for key in client["buildPhases"]
-                             if objects[key].get("name") != "Embed App Extensions"
-                             and not (configuration == "Release"
-                                      and objects[key].get("name") == "Swiftlint")]
+                             if objects[key].get("name") not in stripped_phases]
 
     info = plistlib.loads((app_root / "Client" / "Info.plist").read_bytes())
     info["ZenPersonalTeam"] = True

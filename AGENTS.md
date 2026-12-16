@@ -41,6 +41,12 @@ SwiftLint also runs whenever code is pushed to the remote, using hooks.
 Pull requests needs to be opened with the provided `PULL_REQUEST_TEMPLATE`. Update relevant section. 
 GitHub ticket number can be found at the bottom of the JIRA ticket.
 
+## Code Reviews
+
+- Never use Claude for code reviews.
+- When coding with Orchestrator (Neon) (`gemini-pro-orchestrator-neon`), delegate code reviews to a Codex/GPT sub-agent (`codex`, e.g., `gpt-6.3-astra`).
+- When coding with Codex/GPT, delegate code reviews to Orchestrator (Neon) (`antigravity` / `gemini-pro-orchestrator-neon`).
+
 ## Runbooks
 
 - **Xcode version upgrade.** When bumping the Xcode version used by CI/local builds, follow [docs/xcode-upgrade.md](docs/xcode-upgrade.md).

@@ -48,8 +48,9 @@ extension BrowserViewController: WKUIDelegate {
             return nil
         }
 
-        let shouldBlockExternalApps = profile.prefs.boolForKey(PrefsKeys.BlockOpeningExternalApps) ?? false
-        if !shouldBlockExternalApps, navigationAction.canOpenExternalApp, let url = navigationAction.request.url {
+        if shouldOpenExternalAppForPopup(canOpenExternalApp: navigationAction.canOpenExternalApp,
+                                         url: navigationAction.request.url),
+           let url = navigationAction.request.url {
             UIApplication.shared.open(url)
             return nil
         }
@@ -81,6 +82,11 @@ extension BrowserViewController: WKUIDelegate {
         tabManager.selectTab(newTab)
 
         return newTab.webView
+    }
+
+    func shouldOpenExternalAppForPopup(canOpenExternalApp: Bool, url: URL?) -> Bool {
+        let shouldBlockExternalApps = profile.prefs.boolForKey(PrefsKeys.BlockOpeningExternalApps) ?? true
+        return !shouldBlockExternalApps && canOpenExternalApp && url != nil
     }
 
     func webView(

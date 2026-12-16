@@ -77,17 +77,54 @@ class FxAccountManagerTests: XCTestCase {
         let mgr = mockFxAManager()
         let account = MockFxAccount()
         mgr.storedAccount = account
-        let done = expectation(description: "Pairing URL rejected")
-        mgr.initialize { _ in
-            let previousCalls = account.invocations.count
-            mgr.beginPairingAuthentication(pairingUrl: String(repeating: "blob:", count: 10000) + "https://example.com/",
-                                           entrypoint: "test") { result in
+        let initDone = expectation(description: "Initialize completed")
+        mgr.initialize { _ in initDone.fulfill() }
+        waitForExpectations(timeout: 5, handler: nil)
+
+        let invalidUrls = [
+            String(repeating: "blob:", count: 10000) + "https://example.com/",
+            "file:///pair",
+            "https://",
+            "https:///pair",
+            ""
+        ]
+        for invalidUrl in invalidUrls {
+            let rejected = expectation(description: "Pairing URL rejected: \(invalidUrl.prefix(24))")
+            let previousCalls = queue.sync { account.invocations.count }
+            mgr.beginPairingAuthentication(pairingUrl: invalidUrl, entrypoint: "test") { result in
                 if case .success = result {
                     XCTFail("Expected invalid pairing URL to be rejected")
                 }
-                XCTAssertEqual(account.invocations.count, previousCalls)
-                done.fulfill()
+                XCTAssertEqual(queue.sync { account.invocations.count }, previousCalls)
+                rejected.fulfill()
             }
+            waitForExpectations(timeout: 5, handler: nil)
+        }
+    }
+
+    func testPairingRejectsInvalidURLFromAuthIssuesWithoutDisconnecting() {
+        let mgr = mockFxAManager()
+        let pausedAccount = MockFxAccount()
+        pausedAccount.initializeResult = .authIssues
+        mgr.storedAccount = pausedAccount
+
+        let initDone = expectation(description: "Initialize completed")
+        mgr.initialize { _ in initDone.fulfill() }
+        waitForExpectations(timeout: 5, handler: nil)
+        XCTAssertEqual(mgr.state, .authIssues)
+
+        let previousCalls = queue.sync { pausedAccount.invocations.count }
+        let previousEvents = queue.sync { pausedAccount.processedEvents.count }
+        let rejected = expectation(description: "Pairing URL rejected from authIssues")
+        mgr.beginPairingAuthentication(pairingUrl: "file:///pair", entrypoint: "test") { result in
+            if case .success = result {
+                XCTFail("Expected invalid pairing URL to be rejected")
+            }
+            XCTAssertEqual(queue.sync { pausedAccount.invocations.count }, previousCalls)
+            XCTAssertEqual(queue.sync { pausedAccount.processedEvents.count }, previousEvents)
+            XCTAssertEqual(mgr.state, .authIssues)
+            XCTAssertTrue(mgr.account === pausedAccount)
+            rejected.fulfill()
         }
         waitForExpectations(timeout: 5, handler: nil)
     }

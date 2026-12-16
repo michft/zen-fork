@@ -6,7 +6,7 @@ export MOZ_APPSERVICES_MODULE=MozillaAppServices
 binary="build/nimbus/164.20261203050238/bin/nimbus-fml"
 test -x "$binary" || { echo "Restore michft CI dependency snapshot before building." >&2; exit 1; }
 case "${CONFIGURATION:-Debug}" in
-    Debug|Fennec_Testing|Fennec_Enterprise) channel=developer ;;
+    Debug|Fennec_Enterprise) channel=developer ;;
     FirefoxBeta|FirefoxStaging) channel=beta ;;
     Firefox|Release) channel=release ;;
     *) echo "Unsupported Nimbus build configuration." >&2; exit 1 ;;

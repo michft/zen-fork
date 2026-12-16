@@ -13,7 +13,7 @@ PR templates address this fork. CI opens no upstream PRs, comments, review reque
 or tickets and invokes no Mozilla Taskcluster/Bitrise jobs.
 
 Script tests use one Ubuntu runner. Native builds use one standard GitHub-hosted
-`xcode-27` ARM runner with Xcode 27.0, a 90-minute timeout, and three-day unsigned
+`xcode-27` ARM runner with Xcode 27, a 90-minute timeout, and three-day unsigned
 artifact retention. The runner label is GitHub's public-preview image, not a paid
 larger runner or self-hosted machine. A universal archive supports iPhone and iPad;
 there is no duplicate device matrix. Superseded PR builds cancel automatically.
@@ -33,10 +33,10 @@ and [Xcode 27 preview announcement](https://github.com/actions/runner-images/iss
 ## Dependencies without upstream build downloads
 
 `ci/dependencies.json` pins a public asset in this repository's
-`build-deps-2026-10-19` dependency release, including its SHA-256. It contains existing
+`build-deps-2026-12-16` dependency release, including its SHA-256. It contains existing
 public Swift package sources/binary caches, Nimbus generator, and SwiftLint. License
 notices remain with their packages. It contains no application archive, provisioning
-profile, P12, signing key, or keychain. The snapshot is 1,384,659,406 bytes compressed (approximately 1.38GB).
+profile, P12, signing key, or keychain. The snapshot is 1,675,139,125 bytes compressed (approximately 1.68GB).
 
 CI downloads only the michft snapshot, checks its SHA-256, verifies manifest hashes
 and checkout commits, then relocates cached paths. Swift package automatic resolution
@@ -59,10 +59,12 @@ with the new name/hash. Cache archives stay outside tracked source. Restoration
 requires Python 3.12+ and empty cache destinations.
 
 Restoration and app-only project preparation apply the tracked Down/cmark security
-backports before compilation. Unexpected dependency revisions or source hashes
-stop preparation. When building the original Xcode project directly, run
-`python3 scripts/prepare-down-security.py` after resolving the pinned packages and
-before building. See [security maintenance](security-maintenance.md) for patches,
+backports and App Services SQLite 3.54.1 replacement before compilation. Unexpected
+dependency revisions, artifact metadata, or source hashes stop preparation. When
+building the original Xcode project directly, run
+`python3 scripts/prepare-down-security.py` and
+`python3 scripts/prepare-appservices-sqlite.py` after resolving the pinned packages
+and before building. See [security maintenance](security-maintenance.md) for patches,
 validation, and remaining coverage gaps.
 
 ## Unsigned PR builds

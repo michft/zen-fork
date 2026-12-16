@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,26 @@ XCFRAMEWORK = Path(".build/SourcePackages/artifacts/mozillarustcomponents/Mozill
                    "MozillaRustComponents.xcframework")
 WORKSPACE_STATE = Path(".build/SourcePackages/workspace-state.json")
 ARTIFACT_CHECKSUM = "c023ad32145fd89fc819fef4e0aa78a5e7a927d2f40f7719db07ad229473f76b"
+ARTIFACT_PACKAGE_IDENTITY = "mozillarustcomponents"
 MEMBER = "c877a2978823c39d-sqlite3.o"
+NON_SQLITE_DIGESTS = {
+    "ios-arm64": "ad99ff41e5866c6d78b1ab767d1cf3c5308a4001a3a31dfd0419fd87689da9b7",
+    "ios-arm64_x86_64-simulator": "6c7757fb266d98d0cdf5393457c3b04f97f2bc6b733df5e3bced2142964ba011",
+}
+PATCHED_OPTIONS = frozenset({
+    "ATOMIC_INTRINSICS=1", "DEFAULT_AUTOVACUUM", "DEFAULT_CACHE_SIZE=-2000", "DEFAULT_FILE_FORMAT=4",
+    "DEFAULT_FOREIGN_KEYS", "DEFAULT_JOURNAL_SIZE_LIMIT=-1", "DEFAULT_MMAP_SIZE=0", "DEFAULT_PAGE_SIZE=4096",
+    "DEFAULT_PCACHE_INITSZ=20", "DEFAULT_RECURSIVE_TRIGGERS", "DEFAULT_SECTOR_SIZE=4096", "DEFAULT_SYNCHRONOUS=2",
+    "DEFAULT_WAL_AUTOCHECKPOINT=1000", "DEFAULT_WAL_SYNCHRONOUS=2", "DEFAULT_WORKER_THREADS=0", "ENABLE_API_ARMOR",
+    "ENABLE_COLUMN_METADATA", "ENABLE_DBSTAT_VTAB", "ENABLE_FTS3", "ENABLE_FTS3_PARENTHESIS", "ENABLE_FTS5",
+    "ENABLE_LOAD_EXTENSION", "ENABLE_MEMORY_MANAGEMENT", "ENABLE_RTREE", "ENABLE_STAT4", "ENABLE_UNLOCK_NOTIFY",
+    "HAVE_ISNAN", "MALLOC_SOFT_LIMIT=1024", "MAX_ATTACHED=10", "MAX_COLUMN=2000", "MAX_COMPOUND_SELECT=500",
+    "MAX_DEFAULT_PAGE_SIZE=8192", "MAX_EXPR_DEPTH=1000", "MAX_FUNCTION_ARG=1000", "MAX_LENGTH=1000000000",
+    "MAX_LIKE_PATTERN_LENGTH=50000", "MAX_MMAP_SIZE=0x7fff0000", "MAX_NPREFIX", "MAX_PAGE_COUNT=0xfffffffe",
+    "MAX_PAGE_SIZE=65536", "MAX_SCHEMA=10000000", "MAX_SQL_LENGTH=1000000000", "MAX_TRIGGER_DEPTH=1000",
+    "MAX_VARIABLE_NUMBER=32766", "MAX_VDBE_OP=250000000", "MAX_WORKER_THREADS=8", "SOUNDEX", "SYSTEM_MALLOC",
+    "TEMP_STORE=1", "THREADSAFE=1", "USE_URI",
+})
 # App Services 164.0.20261203050238 slices: (SDK, architecture targets, original SHA-256).
 SLICES = {
     "ios-arm64": (
@@ -81,11 +101,101 @@ def unpack_source(stage):
     return stage / "sqlite3.c"
 
 
-def state(path, original):
+def _parse_ar(data):
+    if not data.startswith(b"!<arch>\n"):
+        raise ValueError("Invalid static archive header")
+    pos = 8
+    members = []
+    while pos < len(data):
+        if pos + 60 > len(data):
+            raise ValueError("Truncated archive member header")
+        hdr = data[pos:pos + 60]
+        if hdr[58:60] != b"`\n":
+            raise ValueError("Invalid archive member terminator")
+        name = hdr[:16].decode("ascii").rstrip()
+        size = int(hdr[48:58].decode("ascii").strip())
+        if size < 0:
+            raise ValueError("Negative archive member size")
+        pos += 60
+        if pos + size > len(data):
+            raise ValueError("Truncated archive member payload")
+        payload = data[pos:pos + size]
+        pos += size + (size & 1)
+        if name.startswith("#1/"):
+            nlen = int(name[3:])
+            if nlen < 0 or nlen > len(payload):
+                raise ValueError("Invalid extended archive member name length")
+            name = payload[:nlen].rstrip(b"\x00").decode("ascii")
+            payload = payload[nlen:]
+        members.append((name, payload))
+    if pos != len(data):
+        raise ValueError("Trailing bytes in static archive")
+    return members
+
+
+def _arch_archives(data):
+    if len(data) < 8:
+        raise ValueError("Truncated archive binary")
+    if struct.unpack(">I", data[:4])[0] != 0xcafebabe:
+        return [(None, data)]
+    nfat = struct.unpack(">I", data[4:8])[0]
+    min_offset = 8 + nfat * 20
+    if nfat == 0 or min_offset > len(data):
+        raise ValueError("Invalid universal binary header")
+    slices = []
+    occupied = []
+    for index in range(nfat):
+        cputype, _, offset, size, _ = struct.unpack(">IIIII", data[8 + index * 20:28 + index * 20])
+        if offset < min_offset or size == 0 or offset + size > len(data):
+            raise ValueError("Out-of-bounds universal binary slice")
+        for prev_start, prev_end in occupied:
+            if offset < prev_end and prev_start < offset + size:
+                raise ValueError("Overlapping universal binary slices")
+        occupied.append((offset, offset + size))
+        slices.append((cputype, data[offset:offset + size]))
+    return slices
+
+
+def _non_sqlite_digest_and_sqlite_members(data):
+    archive_digest = hashlib.sha256()
+    sqlite_members = []
+    for cputype, archive_bytes in _arch_archives(data):
+        non_symdef = [(name, payload) for name, payload in _parse_ar(archive_bytes)
+                      if not name.startswith("__.SYMDEF")]
+        found = [payload for name, payload in non_symdef if name == MEMBER]
+        if len(found) != 1:
+            raise ValueError("App Services archive does not contain exactly one bundled SQLite object")
+        sqlite_members.append(found[0])
+        archive_digest.update(f"arch:{cputype}\n".encode())
+        for name, payload in non_symdef:
+            if name == MEMBER:
+                archive_digest.update(f"member:{name}:REPLACED\n".encode())
+            else:
+                archive_digest.update(f"member:{name}:{len(payload)}\n".encode())
+                archive_digest.update(payload)
+    return archive_digest.hexdigest(), sqlite_members
+
+
+def _is_patched_sqlite_member(payload):
+    return (
+        payload.startswith(b"\xcf\xfa\xed\xfe")
+        and OLD_SOURCE_ID not in payload
+        and NEW_SOURCE_ID in payload
+        and options(payload) == PATCHED_OPTIONS
+    )
+
+
+def state(path, original, non_sqlite_digest=None):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() == original:
         return "original"
-    if OLD_SOURCE_ID not in data and NEW_SOURCE_ID in data:
+    if non_sqlite_digest is None:
+        return "unknown"
+    try:
+        actual_digest, sqlite_members = _non_sqlite_digest_and_sqlite_members(data)
+    except (ValueError, UnicodeDecodeError, struct.error):
+        return "unknown"
+    if actual_digest == non_sqlite_digest and all(_is_patched_sqlite_member(member) for member in sqlite_members):
         return "patched"
     return "unknown"
 
@@ -140,24 +250,57 @@ def rebuild(binary, source, sdk, targets, work):
     return output
 
 
+def _validate_pinned_artifact(artifacts, expected_framework):
+    if not isinstance(artifacts, list) or not all(isinstance(artifact, dict) for artifact in artifacts):
+        raise ValueError("Invalid App Services artifact metadata")
+    matches = [artifact for artifact in artifacts if artifact.get("targetName") == "MozillaRustComponents"]
+    if len(matches) != 1:
+        raise ValueError("App Services artifact metadata does not match the pinned checksum")
+    artifact = matches[0]
+    package_ref = artifact.get("packageRef")
+    source = artifact.get("source")
+    raw_path = artifact.get("path")
+    if (not isinstance(package_ref, dict)
+            or package_ref.get("identity") != ARTIFACT_PACKAGE_IDENTITY
+            or not isinstance(source, dict)
+            or source.get("checksum") != ARTIFACT_CHECKSUM):
+        raise ValueError("App Services artifact metadata does not match the pinned checksum")
+    if not isinstance(raw_path, str) or not raw_path:
+        raise ValueError("App Services artifact metadata does not match the pinned checksum")
+    candidate = Path(raw_path)
+    if not candidate.is_absolute() or ".." in candidate.parts:
+        raise ValueError("App Services artifact metadata does not match the pinned checksum")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise ValueError("App Services artifact metadata does not match the pinned checksum") from error
+    if resolved != expected_framework:
+        raise ValueError("App Services artifact metadata does not match the pinned checksum")
+
+
 def apply(root=ROOT):
     root = Path(root).resolve()
     framework = root / XCFRAMEWORK
-    if not framework.is_dir() or not framework.resolve().is_relative_to(root):
+    if framework.is_symlink() or not framework.is_dir() or not framework.resolve().is_relative_to(root):
         raise ValueError("Missing App Services xcframework; restore the pinned dependency cache first")
     state_path = root / WORKSPACE_STATE
-    if not state_path.is_file():
+    if state_path.is_symlink() or not state_path.is_file() or not state_path.resolve().is_relative_to(root):
         raise ValueError("Missing App Services artifact metadata; resolve the pinned dependency first")
-    artifacts = json.loads(state_path.read_text())["object"]["artifacts"]
-    if not any(artifact["targetName"] == "MozillaRustComponents"
-               and artifact["source"].get("checksum") == ARTIFACT_CHECKSUM for artifact in artifacts):
-        raise ValueError("App Services artifact metadata does not match the pinned checksum")
+    try:
+        metadata = json.loads(state_path.read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError("Invalid App Services artifact metadata") from error
+    obj = metadata.get("object") if isinstance(metadata, dict) else None
+    artifacts = obj.get("artifacts") if isinstance(obj, dict) else None
+    if not isinstance(artifacts, list):
+        raise ValueError("Invalid App Services artifact metadata")
+    _validate_pinned_artifact(artifacts, framework.resolve())
     binaries = {}
     for name, (_, _, original) in SLICES.items():
         binary = framework / name / "MozillaRustComponents.framework/MozillaRustComponents"
         if binary.is_symlink() or not binary.is_file() or not binary.resolve().is_relative_to(framework.resolve()):
             raise ValueError(f"Unexpected App Services library path: {name}")
-        binaries[name] = (binary, state(binary, original))
+        binaries[name] = (binary, state(binary, original, NON_SQLITE_DIGESTS[name]))
     if all(current == "patched" for _, current in binaries.values()):
         return False
     if any(current == "unknown" for _, current in binaries.values()):

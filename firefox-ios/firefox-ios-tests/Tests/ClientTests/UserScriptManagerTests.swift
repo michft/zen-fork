@@ -57,4 +57,47 @@ final class UserScriptManagerTests: XCTestCase {
         XCTAssertTrue(script?.source.contains("quoted\\\"domain") == true)
         XCTAssertTrue(script?.source.contains("ancestorOrigins") == true)
     }
+
+    func testYouTubeAdBlockerScriptCachesPerSafelist() throws {
+        let firstView = WKWebView()
+        UserScriptManager.shared.injectUserScriptsIntoWebView(
+            firstView,
+            nightMode: false,
+            noImageMode: false,
+            backgroundAudio: false,
+            adBlockEnabled: true,
+            safelistedDomains: ["b.example", "a.example"]
+        )
+        let firstScript = try XCTUnwrap(firstView.configuration.userContentController.userScripts.first {
+            $0.source.contains("FFOX_ADBLOCK_SAFELIST")
+        })
+
+        let secondView = WKWebView()
+        UserScriptManager.shared.injectUserScriptsIntoWebView(
+            secondView,
+            nightMode: false,
+            noImageMode: false,
+            backgroundAudio: false,
+            adBlockEnabled: true,
+            safelistedDomains: ["a.example", "b.example"]
+        )
+        let secondScript = try XCTUnwrap(secondView.configuration.userContentController.userScripts.first {
+            $0.source.contains("FFOX_ADBLOCK_SAFELIST")
+        })
+        XCTAssertTrue(firstScript === secondScript)
+
+        let thirdView = WKWebView()
+        UserScriptManager.shared.injectUserScriptsIntoWebView(
+            thirdView,
+            nightMode: false,
+            noImageMode: false,
+            backgroundAudio: false,
+            adBlockEnabled: true,
+            safelistedDomains: ["c.example"]
+        )
+        let thirdScript = try XCTUnwrap(thirdView.configuration.userContentController.userScripts.first {
+            $0.source.contains("FFOX_ADBLOCK_SAFELIST")
+        })
+        XCTAssertTrue(firstScript !== thirdScript)
+    }
 }

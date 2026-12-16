@@ -1,5 +1,5 @@
 {
-  "release": "build-deps-2026-10-19",
-  "asset": "ffox-ci-dependencies-20261019.tar.gz",
-  "sha256": "59685627105b4840268ad668d72e6a2cfdf9582c6ac74628ee1c5feb14a7f5d0"
+  "release": "build-deps-2026-12-16",
+  "asset": "ffox-ci-dependencies-20261216.tar.gz",
+  "sha256": "bbddf0183aa92788c17e4c062950169c8d4be4c0470a1f6772ef4669ee22093d"
 }

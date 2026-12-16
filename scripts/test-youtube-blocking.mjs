@@ -47,6 +47,14 @@ test('complete pinned snapshot compiles and leaves unrelated pages untouched', (
   runInNewContext(compileYouTubeRules(rules), { location: new URL('https://example.org/') });
 });
 
+test('compiled YouTube blocker defines each unique scriptlet once', () => {
+  const rules = readFileSync(new URL('../firefox-ios/Client/Frontend/UserContent/AdBlocking/youtube-filter-rules.txt', import.meta.url), 'utf8');
+  const script = compileYouTubeRules(rules);
+  assert.equal((script.match(/const ffoxScriptlet\d+ = /g) ?? []).length, 6);
+  assert.equal((script.match(/function setConstant\(source, args\)/g) ?? []).length, 1);
+  assert.equal((script.match(/function jsonPruneFetchResponse\(source, args\)/g) ?? []).length, 1);
+});
+
 test('YouTube resolve_url prefetch removes ad fields and preserves video data', async () => {
   const rules = readFileSync(new URL('../firefox-ios/Client/Frontend/UserContent/AdBlocking/youtube-filter-rules.txt', import.meta.url), 'utf8');
   const script = compileYouTubeRules(rules);
@@ -68,7 +76,14 @@ test('YouTube resolve_url prefetch removes ad fields and preserves video data', 
       fetch: async () => new Response(JSON.stringify(fixture)),
     };
     runInNewContext(`globalThis.window = globalThis; globalThis.Window = class Window {}; ${script}`, context);
-    const result = await context.fetch(new URL(path, location).href).then(value => value.json());
-    assert.deepEqual(result.endpoint.watchEndpoint.unserializedPrefetchData.playerResponse, expected, host + path);
+    const url = new URL(path, location).href;
+    for (const input of [url, new Request(url)]) {
+      const result = await context.fetch(input).then(value => value.json());
+      assert.deepEqual(
+        result.endpoint.watchEndpoint.unserializedPrefetchData.playerResponse,
+        expected,
+        `${host}${path} (${input instanceof Request ? 'Request' : 'string'})`
+      );
+    }
   }
 });

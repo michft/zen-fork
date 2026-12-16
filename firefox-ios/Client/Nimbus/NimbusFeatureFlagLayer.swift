@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Common
 import Foundation
 import Shared
 
@@ -12,14 +13,20 @@ protocol NimbusFeatureFlagLayerProviding: Sendable {
 
 final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
     private let nimbus: FxNimbus
+    private let isPersonalTeamBuild: Bool
 
-    init(nimbus: FxNimbus = FxNimbus.shared) {
+    init(nimbus: FxNimbus = FxNimbus.shared, isPersonalTeamBuild: Bool = AppInfo.isPersonalTeamBuild) {
         self.nimbus = nimbus
+        self.isPersonalTeamBuild = isPersonalTeamBuild
     }
 
     // MARK: - Public methods
     // swiftlint:disable:next function_body_length
     public func checkNimbusConfigFor(_ featureID: FeatureFlagID, with prefs: Prefs) -> Bool {
+        if isPersonalTeamBuild, isDisabledForPersonalTeam(featureID) {
+            return false
+        }
+
         // Always override Nimbus defaults if we're toggling things in the debug menu
         #if MOZ_CHANNEL_beta || MOZ_CHANNEL_developer
         if let debugKey = featureID.debugKey,
@@ -607,6 +614,21 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
     private func checkMergeWindowsFeature() -> Bool {
         return nimbus.features.mergeWindowsFeature.value().enabled
+    }
+
+    private func isDisabledForPersonalTeam(_ featureID: FeatureFlagID) -> Bool {
+        switch featureID {
+        case .browserDataExport,
+             .browserDataImport,
+             .vpnFeature,
+             .vpnLeakGuardToast,
+             .vpnOnboardingSheet,
+             .vpnReconnectAtLaunch,
+             .vpnStatusPill:
+            return true
+        default:
+            return false
+        }
     }
 
     private func checkVPNFeature() -> Bool {

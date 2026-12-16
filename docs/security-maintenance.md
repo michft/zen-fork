@@ -251,8 +251,8 @@ package-cache hashes and embedded binary strings were inspected.
   scrypt APIs was found.
 - Apple shipped WebKit security fixes in [iOS and iPadOS 27.3](https://support.apple.com/en-us/150141).
   Those fixes are supplied by the device OS.
-- Native GitHub CI needs a reviewed dependency snapshot for the 162.1 Swift pins
-  and Nimbus generator. The 19 October snapshot is for earlier pins.
+- Native GitHub CI uses the reviewed `build-deps-2026-12-16` dependency snapshot
+  matching the 162.1 Swift pins, Nimbus generator `164.20261203050238`, and SwiftLint.
 
 ## cmark backports
 
@@ -285,8 +285,7 @@ Re-review patches and hashes when updating Down; do not bypass a hash failure.
 
 ## Remaining findings and coverage gaps
 
-- Glean 69.0.0's source graph contains `idna` 0.3.0 through
-  rkv 0.20.0 → url 2.3.1
+- Glean 71's source graph still contains `idna` 0.3.0 through `rkv` → `url` 2.3.1
   ([CVE-2024-12224](https://rustsec.org/advisories/RUSTSEC-2024-0421.html), Moderate;
   recommend idna ≥1.0.3 / url ≥2.5.4). The inspected
   [rkv helper](https://github.com/mozilla/rkv/blob/v0.20.0/src/helpers.rs)
@@ -294,27 +293,24 @@ Re-review patches and hashes when updating Down; do not bypass a hash failure.
   that branch is inactive on iOS and performs no network-origin privilege check.
   The CVE trigger is absent from this inspected iOS path. This is a scoped
   reachability conclusion, not a whole-binary safety claim.
-- The cached iOS-arm64 Glean binary independently embeds `anyhow-1.0.95` source
-  paths and anyhow symbols. Informational
-  [RUSTSEC-2026-0190](https://rustsec.org/advisories/RUSTSEC-2026-0190.html) is fixed
-  in 1.0.103 and requires context plus mutable downcasting. The inspected
-  [UniFFI 0.31 converter](https://github.com/mozilla/uniffi-rs/blob/v0.31.0/uniffi_core/src/ffi_converter_impls.rs)
-  uses owned `downcast`, not `downcast_mut`; the vulnerable trigger across the
-  complete binary remains unverified. The binary was not patched. A reproducible
-  rebuild requires matching Glean 69 Rust source/Cargo.lock, fixed anyhow source,
-  iOS Rust targets and complete offline crate/parser inputs, absent locally.
-  Unmaintained bincode and other opaque transitive versions remain coverage gaps.
-- Mozilla Application Services 158.0.20260911050252 contains Rust/NSS/NSPR
+- The cached iOS Glean 71 device binary now embeds `anyhow` 1.0.103 (which fixes
+  informational [RUSTSEC-2026-0190](https://rustsec.org/advisories/RUSTSEC-2026-0190.html))
+  and `serde_json` 1.0.150 (fixed in 1.0.157 for
+  [RUSTSEC-2026-0649](https://osv.dev/vulnerability/RUSTSEC-2026-0649),
+  [0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), and
+  [0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html)). Advisory feature
+  reachability across the complete prebuilt binary remains unverified. Unmaintained
+  `bincode` and other opaque transitive versions remain coverage gaps.
+- Mozilla Application Services `164.0.20261203050238` contains Rust/NSS/NSPR
   components without a binary-specific version/feature SBOM; only its SQLite object
-  is replaced (see above). Its source `Cargo.lock` pins `zip` 2.3.0, matching
-  [CVE-2026-115905](https://github.com/advisories/GHSA-m665-v7pm-7grj) and related
-  advisories, but `zip` is not in the `megazord_ios` runtime graph.
+  is replaced with 3.54.1 (see above). Its binary embeds `serde_json` 1.0.142, and
+  Glean 71 keeps its own SQLite copy outside `MozillaRustComponents`.
 - Nested Glean locks and GCDWebServer pins differ across projects. Vendored code,
   Sentry CLI 1.73.0 transitives, and separately vendored BoringSSL remain partly
   unverified. Fuzi's system libxml2 and WKWebView/WebKit depend on device OS updates.
-- Native CI requires a regenerated, reviewed michft dependency snapshot matching
-  the new Swift pins. Publishing the private local cache contents as a public
-  release asset remains a separate action; an old snapshot must not be accepted.
+- Native CI uses the reviewed `build-deps-2026-12-16` snapshot pinned in
+  `ci/dependencies.json` and rejects mismatched manifests, lockfiles, symlinks, or
+  artifact paths.
 
 Deployment evidence must identify the patched build and each device install/launch
 result; source fixes alone do not establish that installed apps received them. This PR does not establish the version currently installed on a

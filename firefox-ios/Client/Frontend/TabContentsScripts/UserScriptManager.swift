@@ -16,6 +16,7 @@ class UserScriptManager {
 
     private let compiledUserScripts: [String: WKUserScript]
     private let adBlockerScriptSource: String?
+    private var cachedAdBlockerScript: (domains: Set<String>, script: WKUserScript)?
 
     private let noImageModeUserScript = WKUserScript.createInDefaultContentWorld(
         source: "window.__firefox__.NoImageMode.setEnabled(true)",
@@ -123,6 +124,35 @@ class UserScriptManager {
         return try? NSString(contentsOfFile: path, encoding: String.Encoding.utf8.rawValue) as String
     }
 
+    private func adBlockerUserScript(for safelistedDomains: Set<String>) -> WKUserScript? {
+        guard let adBlockerScriptSource else { return nil }
+        if let cached = cachedAdBlockerScript, cached.domains == safelistedDomains {
+            return cached.script
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: safelistedDomains.sorted()),
+              let domains = String(data: data, encoding: .utf8) else { return nil }
+        let wrappedSource = """
+        (() => {
+            const FFOX_ADBLOCK_SAFELIST = \(domains);
+            const matches = host => FFOX_ADBLOCK_SAFELIST.some(domain =>
+                host === domain || host.endsWith('.' + domain));
+            const hosts = [location.hostname];
+            for (const origin of Array.from(location.ancestorOrigins || [])) {
+                try { hosts.push(new URL(origin).hostname); } catch (_) {}
+            }
+            if (hosts.some(matches)) return;
+            \(adBlockerScriptSource)
+        })();
+        """
+        let userScript = WKUserScript.createInPageContentWorld(
+            source: wrappedSource,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        )
+        cachedAdBlockerScript = (safelistedDomains, userScript)
+        return userScript
+    }
+
     public func injectUserScriptsIntoWebView(_ webView: WKWebView?,
                                              nightMode: Bool,
                                              noImageMode: Bool,
@@ -181,27 +211,7 @@ class UserScriptManager {
         if backgroundAudio {
             webView?.configuration.userContentController.addUserScript(backgroundAudioUserScript)
         }
-        if adBlockEnabled, let adBlockerScriptSource {
-            guard let data = try? JSONSerialization.data(withJSONObject: safelistedDomains.sorted()),
-                  let domains = String(data: data, encoding: .utf8) else { return }
-            let wrappedSource = """
-            (() => {
-                const FFOX_ADBLOCK_SAFELIST = \(domains);
-                const matches = host => FFOX_ADBLOCK_SAFELIST.some(domain =>
-                    host === domain || host.endsWith('.' + domain));
-                const hosts = [location.hostname];
-                for (const origin of Array.from(location.ancestorOrigins || [])) {
-                    try { hosts.push(new URL(origin).hostname); } catch (_) {}
-                }
-                if (hosts.some(matches)) return;
-                \(adBlockerScriptSource)
-            })();
-            """
-            let userScript = WKUserScript.createInPageContentWorld(
-                source: wrappedSource,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: false
-            )
+        if adBlockEnabled, let userScript = adBlockerUserScript(for: safelistedDomains) {
             webView?.configuration.userContentController.addUserScript(userScript)
         }
     }

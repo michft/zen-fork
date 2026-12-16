@@ -129,3 +129,9 @@ T3 Code tasks post into the original rebuild thread:
 Reschedule the reminder when a later deployment changes the earliest signing
 expiry. The scheduled CVE check is not evidence that a security audit has already
 run or that opaque binary dependencies have complete coverage.
+
+## Pending 162.1 device deployment
+
+The Firefox for iOS 162.1 branch updates have not yet been deployed to
+`deadbeef7` or `deadbeef6` as part of this PR; physical device install and
+launch verification remains pending the next device deployment.
