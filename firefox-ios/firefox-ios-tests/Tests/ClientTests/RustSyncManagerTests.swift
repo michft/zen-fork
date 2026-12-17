@@ -9,7 +9,7 @@ import TestKit
 import XCTest
 
 class RustSyncManagerTests: XCTestCase {
-    struct Keys {
+    enum Keys {
         static let bookmarksStateChangedPrefKey = "sync.engine.bookmarks.enabledStateChanged"
         static let bookmarksEnabledPrefKey = "sync.engine.bookmarks.enabled"
         static let creditcardsStateChangedPrefKey = "sync.engine.creditcards.enabledStateChanged"
@@ -56,6 +56,7 @@ class RustSyncManagerTests: XCTestCase {
         rustSyncManager = nil
         UserDefaults.standard.removeObject(forKey: "fxa.cwts.declinedSyncEngines")
         profile.prefs.clearAll()
+        profile.removeDirectory()
         profile = nil
         super.tearDown()
     }

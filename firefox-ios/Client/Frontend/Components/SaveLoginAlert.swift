@@ -15,12 +15,12 @@ struct SaveLoginAlertViewModel {
 
 class SaveLoginAlert: UIView, ThemeApplicable {
     var saveAction: (() -> Void)?
-    var notNotAction: (() -> Void)?
+    var notNowAction: (() -> Void)?
     // Used to persist the alert a certain amount of time only
     var shouldPersist = false
     private var glassEffectView: UIVisualEffectView?
 
-    private struct UX {
+    private enum UX {
         static let cornerRadius: CGFloat = 8
         static let buttonSpacing: CGFloat = 12
         static let headerSpacing: CGFloat = 12
@@ -142,7 +142,7 @@ class SaveLoginAlert: UIView, ThemeApplicable {
 
     @objc
     private func notNowButtonPressed() {
-        notNotAction?()
+        notNowAction?()
     }
 
     @objc

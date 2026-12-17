@@ -1150,6 +1150,27 @@ homepage:
       tags:
         - Homepage
 
+homepage.context_menu:
+  option_selected:
+    type: event
+    description: |
+      Records when the user selects an option of a homepage context menu.
+    extra_keys:
+      option:
+        type: string
+        description: |
+          The option the user selected. Currently only `change_wallpaper`.
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17485
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/36903
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Homepage
+
 # Legacy IDs for continuity and for deletion-request
 legacy.ids:
   client_id:
@@ -2409,6 +2430,23 @@ app_errors:
     type: event
     description: |
       Recorded when we detect potential major tab loss
+    extra_keys: &tab_loss_extra_keys
+      expected:
+        type: quantity
+        description: |
+          The expected number of tabs.
+      actual:
+          type: quantity
+          description: |
+            The actual number of tabs.
+      missing:
+          type: quantity
+          description: |
+            The missing number of tabs.
+      windows:
+          type: quantity
+          description: |
+            The number of windows.
     bugs:
       - https://github.com/mozilla-mobile/firefox-ios/issues/22180
     data_reviews:
@@ -2420,10 +2458,31 @@ app_errors:
     type: event
     description: |
       Recorded when we detect a minor discrepancy in tab count between backgrounding and foregrounding
+    extra_keys: *tab_loss_extra_keys
     bugs:
       - https://github.com/mozilla-mobile/firefox-ios/issues/34546
     data_reviews:
       - https://github.com/mozilla-mobile/firefox-ios/pull/34541
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  stale_tab_skip_session_restore_cleared:
+    type: event
+    description: |
+      Recorded once on launch when a release build finds the debug "Skip Session Restore" setting enabled and
+      clears it. The setting can only be changed from the Settings app in developer builds, so on release builds
+      it is a leftover from old builds that exposed it, and it made every launch discard the user's tabs.
+    extra_keys:
+      diagnostics:
+        type: string
+        description: |
+          The stored value's type, value and the UserDefaults domains containing it,
+          e.g. "type: bool, val: 1, dom: app".
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17319
+    data_reviews: []
+    data_sensitivity:
+      - technical
     notification_emails:
       - fx-ios-data-stewards@mozilla.com
     expires: never
@@ -2680,6 +2739,23 @@ fx_suggest:
     expires: never
     send_in_pings:
       - fx-suggest
+  suggestion_id:
+    type: string
+    description: |
+      The suggestion ID from MARS/Merino.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/35706
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/35723
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+      - ttran@mozilla.com
+      - najiang@mozilla.com
+    expires: never
+    send_in_pings:
+      - fx-suggest
 
 # Window (iPad) metrics
 windows:
@@ -2695,24 +2771,6 @@ windows:
       - fx-ios-data-stewards@mozilla.com
     expires: never
     unit: quantity of iPad windows
-
-# Server Knobs validation
-server_knobs:
-  validation:
-    disabled: true
-    type: event
-    description: |
-      Temporary metric recorded at the same time as
-      "app_cycle.foreground" to validate that the Glean Server Knobs
-      functionality is working correctly.
-    bugs:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=1823688
-    data_reviews:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=1823688#c2
-    notification_emails:
-      - fx-ios-data-stewards@mozilla.com
-      - brosa@mozilla.com
-    expires: never
 
 nimbus_system:
   recorded_nimbus_context:
@@ -2775,6 +2833,8 @@ nimbus_system:
       - nimbus
       - nimbus-targeting-context
     lifetime: application
+    no_lint:
+      - UNKNOWN_PING_REFERENCED # nimbus-targeting-context is defined in appservices
 
 remote_settings:
   uptake_remotesettings:
@@ -2819,4 +2879,69 @@ remote_settings:
       - acottner@mozilla.com
     data_sensitivity:
       - technical
+    expires: never
+
+installation:
+  app_store_receipt_exists:
+    type: boolean
+    description: |
+      Whether an App Store receipt file is present at startup.
+    lifetime: application
+    send_in_pings:
+      - installation
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17501
+    data_reviews:
+       - https://github.com/mozilla-mobile/firefox-ios/pull/36905
+    data_sensitivity:
+      - technical
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: "2027-03-01"
+  original_app_version:
+    type: string
+    description: |
+      App version associated with the original acquisition.
+    lifetime: ping
+    send_in_pings:
+      - installation
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17053
+    data_reviews: []
+    data_sensitivity:
+      - technical
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  install_counter:
+    type: quantity
+    unit: installations
+    description: |
+      Number of app installations observed on this device.
+    lifetime: ping
+    send_in_pings:
+      - installation
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17053
+    data_reviews: []
+    data_sensitivity:
+      - technical
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  last_seen_date:
+    type: datetime
+    time_unit: second
+    description: |
+      Last recorded activity date from the previous installation.
+    lifetime: ping
+    send_in_pings:
+      - installation
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17053
+    data_reviews: []
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
     expires: never

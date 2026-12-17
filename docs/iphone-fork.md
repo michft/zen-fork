@@ -1,7 +1,7 @@
 # FFox fork dev for iPhone and iPad
 
 This is a local source fork of [Firefox iOS](https://github.com/mozilla-mobile/firefox-ios),
-based on upstream commit `0ce12e0c`. It uses the existing native Swift application and
+based on upstream Firefox iOS 162.1 (`336c73ae`). It uses the native Swift application and
 WebKit engine. It does not port desktop Gecko or Firefox desktop extensions to iOS.
 
 The Client target is universal (`TARGETED_DEVICE_FAMILY = 1,2`), supporting iOS
@@ -41,8 +41,9 @@ The fork now also bundles 25 YouTube page rules from AdGuard Filters revision
 `11f2af14f6c0ce87b209264540c3818ff7a214a0`, compiled with AdGuard Scriptlets 2.5.1
 and AGTree 4.2.1. These execute in the page world at document start, before YouTube
 scripts, on the matching YouTube domains. They filter initial player properties,
-fetch/XHR player responses, Shorts metadata, and newer player paths. They do not
-install the uBlock extension or implement every desktop blocking capability.
+fetch/XHR player responses, Shorts metadata, and newer player paths. A WebKit
+adaptation of the [uBlock Origin uAssets prefetch rule](https://github.com/uBlockOrigin/uAssets/blob/51237ff7c1dd65a0d6584ad203d306ff384b8599/filters/quick-fixes.txt#L65)
+also filters ads from nested player data in YouTube `resolve_url` fetch responses.
 
 The existing Ad Blocker toggle also controls this layer. Changing it or the site
 safelist rebuilds scripts before reloading the tab. Safelisted page/frame ancestors
@@ -56,7 +57,7 @@ and revision, regenerate, then rerun the checks below and real YouTube playback.
 This layer does not download and execute remote JavaScript. Filter improvements
 currently require rebuilding the app.
 
-The adapter supports only the checked-in YouTube JavaScript/scriptlet rules, with
+The adapter supports the checked-in YouTube JavaScript and scriptlet rules, with
 domain scope and the existing `/tv` path rule. Firefox-only and obsolete Safari
 compatibility variants were excluded. Unsupported rule types fail generation.
 Network and HTML response-rewrite filters are not implemented by this adapter.

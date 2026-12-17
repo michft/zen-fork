@@ -460,13 +460,7 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 
 
 // Public interface members begin here.
-// Magic number for the Rust proxy to call using the same mechanism as every other method,
-// to free the callback once it's dropped by Rust.
-private let IDX_CALLBACK_FREE: Int32 = 0
-// Callback return codes
-private let UNIFFI_CALLBACK_SUCCESS: Int32 = 0
-private let UNIFFI_CALLBACK_ERROR: Int32 = 1
-private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
+
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
@@ -570,458 +564,6 @@ fileprivate struct FfiConverterString: FfiConverter {
     }
 }
 
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterData: FfiConverterRustBuffer {
-    typealias SwiftType = Data
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
-        let len: Int32 = try readInt(&buf)
-        return Data(try readBytes(&buf, count: Int(len)))
-    }
-
-    public static func write(_ value: Data, into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        writeBytes(&buf, value)
-    }
-}
-
-
-
-
-public protocol EncryptorDecryptor: AnyObject, Sendable {
-    
-    func decrypt(ciphertext: Data) throws  -> Data
-    
-    func encrypt(cleartext: Data) throws  -> Data
-    
-}
-open class EncryptorDecryptorImpl: EncryptorDecryptor, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_logins_fn_clone_encryptordecryptor(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_logins_fn_free_encryptordecryptor(handle, $0) }
-    }
-
-    
-
-    
-open func decrypt(ciphertext: Data)throws  -> Data  {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
-        uniffiCallStatus in
-    uniffi_logins_fn_method_encryptordecryptor_decrypt(
-            self.uniffiCloneHandle(),
-        FfiConverterData.lower(ciphertext),uniffiCallStatus
-    )
-})
-}
-    
-open func encrypt(cleartext: Data)throws  -> Data  {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
-        uniffiCallStatus in
-    uniffi_logins_fn_method_encryptordecryptor_encrypt(
-            self.uniffiCloneHandle(),
-        FfiConverterData.lower(cleartext),uniffiCallStatus
-    )
-})
-}
-    
-
-    
-}
-
-
-
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceEncryptorDecryptor {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    //
-    // Store the vtable directly.
-    static let vtable: UniffiVTableCallbackInterfaceEncryptorDecryptor = UniffiVTableCallbackInterfaceEncryptorDecryptor(
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            do {
-                try FfiConverterTypeEncryptorDecryptor.handleMap.remove(handle: uniffiHandle)
-            } catch {
-                print("Uniffi callback interface EncryptorDecryptor: handle missing in uniffiFree")
-            }
-        },
-        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
-            do {
-                return try FfiConverterTypeEncryptorDecryptor.handleMap.clone(handle: uniffiHandle)
-            } catch {
-                fatalError("Uniffi callback interface EncryptorDecryptor: handle missing in uniffiClone")
-            }
-        },
-        decrypt: { (
-            uniffiHandle: UInt64,
-            ciphertext: RustBuffer,
-            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> Data in
-                guard let uniffiObj = try? FfiConverterTypeEncryptorDecryptor.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return try uniffiObj.decrypt(
-                     ciphertext: try FfiConverterData.lift(ciphertext)
-                )
-            }
-
-            
-            let writeReturn = { uniffiOutReturn.pointee = FfiConverterData.lower($0) }
-            uniffiTraitInterfaceCallWithError(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn,
-                lowerError: FfiConverterTypeLoginsApiError_lower
-            )
-        },
-        encrypt: { (
-            uniffiHandle: UInt64,
-            cleartext: RustBuffer,
-            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> Data in
-                guard let uniffiObj = try? FfiConverterTypeEncryptorDecryptor.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return try uniffiObj.encrypt(
-                     cleartext: try FfiConverterData.lift(cleartext)
-                )
-            }
-
-            
-            let writeReturn = { uniffiOutReturn.pointee = FfiConverterData.lower($0) }
-            uniffiTraitInterfaceCallWithError(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn,
-                lowerError: FfiConverterTypeLoginsApiError_lower
-            )
-        }
-    )
-
-    // Rust stores this pointer for future callback invocations, so it must live
-    // for the process lifetime (not just for the init function call).
-    //
-    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
-    // This is safe because the pointee is initialized once during static init
-    // and never mutated by either side of the FFI.  Its fields are C function pointers.
-    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceEncryptorDecryptor> = {
-        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceEncryptorDecryptor>.allocate(capacity: 1)
-        ptr.initialize(to: vtable)
-        return UnsafePointer(ptr)
-    }()
-}
-
-private func uniffiCallbackInitEncryptorDecryptor() {
-    uniffi_logins_fn_init_callback_vtable_encryptordecryptor(UniffiCallbackInterfaceEncryptorDecryptor.vtablePtr)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeEncryptorDecryptor: FfiConverter {
-    fileprivate static let handleMap = UniffiHandleMap<EncryptorDecryptor>()
-
-    typealias FfiType = UInt64
-    typealias SwiftType = EncryptorDecryptor
-
-    public static func lift(_ handle: UInt64) throws -> EncryptorDecryptor {
-        if ((handle & 1) == 0) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return EncryptorDecryptorImpl(unsafeFromHandle: handle)
-        } else {
-            // Swift-generated handle, get the object from the handle map
-            return try handleMap.remove(handle: handle)
-        }
-    }
-
-    public static func lower(_ value: EncryptorDecryptor) -> UInt64 {
-         if let rustImpl = value as? EncryptorDecryptorImpl {
-             // Rust-implemented object.  Clone the handle and return it
-            return rustImpl.uniffiCloneHandle()
-         } else {
-            // Swift object, generate a new vtable handle and return that.
-            return handleMap.insert(obj: value)
-         }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EncryptorDecryptor {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: EncryptorDecryptor, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeEncryptorDecryptor_lift(_ handle: UInt64) throws -> EncryptorDecryptor {
-    return try FfiConverterTypeEncryptorDecryptor.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeEncryptorDecryptor_lower(_ value: EncryptorDecryptor) -> UInt64 {
-    return FfiConverterTypeEncryptorDecryptor.lower(value)
-}
-
-
-
-
-
-
-public protocol KeyManager: AnyObject, Sendable {
-    
-    func getKey() throws  -> Data
-    
-}
-open class KeyManagerImpl: KeyManager, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_logins_fn_clone_keymanager(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_logins_fn_free_keymanager(handle, $0) }
-    }
-
-    
-
-    
-open func getKey()throws  -> Data  {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
-        uniffiCallStatus in
-    uniffi_logins_fn_method_keymanager_get_key(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-
-    
-}
-
-
-
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceKeyManager {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    //
-    // Store the vtable directly.
-    static let vtable: UniffiVTableCallbackInterfaceKeyManager = UniffiVTableCallbackInterfaceKeyManager(
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            do {
-                try FfiConverterTypeKeyManager.handleMap.remove(handle: uniffiHandle)
-            } catch {
-                print("Uniffi callback interface KeyManager: handle missing in uniffiFree")
-            }
-        },
-        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
-            do {
-                return try FfiConverterTypeKeyManager.handleMap.clone(handle: uniffiHandle)
-            } catch {
-                fatalError("Uniffi callback interface KeyManager: handle missing in uniffiClone")
-            }
-        },
-        getKey: { (
-            uniffiHandle: UInt64,
-            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> Data in
-                guard let uniffiObj = try? FfiConverterTypeKeyManager.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return try uniffiObj.getKey(
-                )
-            }
-
-            
-            let writeReturn = { uniffiOutReturn.pointee = FfiConverterData.lower($0) }
-            uniffiTraitInterfaceCallWithError(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn,
-                lowerError: FfiConverterTypeLoginsApiError_lower
-            )
-        }
-    )
-
-    // Rust stores this pointer for future callback invocations, so it must live
-    // for the process lifetime (not just for the init function call).
-    //
-    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
-    // This is safe because the pointee is initialized once during static init
-    // and never mutated by either side of the FFI.  Its fields are C function pointers.
-    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceKeyManager> = {
-        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceKeyManager>.allocate(capacity: 1)
-        ptr.initialize(to: vtable)
-        return UnsafePointer(ptr)
-    }()
-}
-
-private func uniffiCallbackInitKeyManager() {
-    uniffi_logins_fn_init_callback_vtable_keymanager(UniffiCallbackInterfaceKeyManager.vtablePtr)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeKeyManager: FfiConverter {
-    fileprivate static let handleMap = UniffiHandleMap<KeyManager>()
-
-    typealias FfiType = UInt64
-    typealias SwiftType = KeyManager
-
-    public static func lift(_ handle: UInt64) throws -> KeyManager {
-        if ((handle & 1) == 0) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return KeyManagerImpl(unsafeFromHandle: handle)
-        } else {
-            // Swift-generated handle, get the object from the handle map
-            return try handleMap.remove(handle: handle)
-        }
-    }
-
-    public static func lower(_ value: KeyManager) -> UInt64 {
-         if let rustImpl = value as? KeyManagerImpl {
-             // Rust-implemented object.  Clone the handle and return it
-            return rustImpl.uniffiCloneHandle()
-         } else {
-            // Swift object, generate a new vtable handle and return that.
-            return handleMap.insert(obj: value)
-         }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyManager {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: KeyManager, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKeyManager_lift(_ handle: UInt64) throws -> KeyManager {
-    return try FfiConverterTypeKeyManager.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKeyManager_lower(_ value: KeyManager) -> UInt64 {
-    return FfiConverterTypeKeyManager.lower(value)
-}
-
-
-
 
 
 
@@ -1053,6 +595,13 @@ public protocol LoginStoreProtocol: AnyObject, Sendable {
      */
     func bridgedEngine() throws  -> LoginsBridgedEngine
     
+    /**
+     * Count the logins that do not decrypt with the current key, without returning or deleting
+     * anything. Fails with the key manager's error (e.g. `AuthenticationCanceled`, `MissingKey`)
+     * as soon as the key itself is unavailable, rather than asking for it once per login.
+     */
+    func checkDecryptability() throws  -> DecryptabilityReport
+    
     func count() throws  -> Int64
     
     func countByFormActionOrigin(formActionOrigin: String) throws  -> Int64
@@ -1082,7 +631,7 @@ public protocol LoginStoreProtocol: AnyObject, Sendable {
      * NB: This function was created to unblock iOS logins users who are unable to sync logins and should not be used
      * outside of this use case.
      */
-    func deleteUndecryptableRecordsForRemoteReplacement() throws  -> LoginsDeletionMetrics
+    func deleteUndecryptableRecordsForRemoteReplacement() throws 
     
     func findLoginToUpdate(look: LoginEntry) throws  -> Login?
     
@@ -1116,6 +665,15 @@ public protocol LoginStoreProtocol: AnyObject, Sendable {
      * key. Resolve the ids you're interested in with `get_many()`.
      */
     func listCandidates() throws  -> [LoginCandidate]
+    
+    /**
+     * Like `list_candidates()`, but only the logins whose origin is one of `origins`, or whose
+     * host is one of `domains` or a subdomain of one. Meant as a pre-filter for consumers with
+     * their own origin matching: the result is a superset of what they match, as long as
+     * `domains` holds the base domain (eTLD+1, which the caller computes) of every host they
+     * accept subdomains of.
+     */
+    func listCandidatesByOrigin(origins: [String], domains: [String]) throws  -> [LoginCandidate]
     
     /**
      * Stores that the user dismissed the breach alert for a login.
@@ -1324,6 +882,20 @@ open func bridgedEngine()throws  -> LoginsBridgedEngine  {
 })
 }
     
+    /**
+     * Count the logins that do not decrypt with the current key, without returning or deleting
+     * anything. Fails with the key manager's error (e.g. `AuthenticationCanceled`, `MissingKey`)
+     * as soon as the key itself is unavailable, rather than asking for it once per login.
+     */
+open func checkDecryptability()throws  -> DecryptabilityReport  {
+    return try  FfiConverterTypeDecryptabilityReport_lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
+        uniffiCallStatus in
+    uniffi_logins_fn_method_loginstore_check_decryptability(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func count()throws  -> Int64  {
     return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
         uniffiCallStatus in
@@ -1406,13 +978,12 @@ open func deleteMany(ids: [String])throws  -> [Bool]  {
      * NB: This function was created to unblock iOS logins users who are unable to sync logins and should not be used
      * outside of this use case.
      */
-open func deleteUndecryptableRecordsForRemoteReplacement()throws  -> LoginsDeletionMetrics  {
-    return try  FfiConverterTypeLoginsDeletionMetrics_lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
+open func deleteUndecryptableRecordsForRemoteReplacement()throws   {try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
         uniffiCallStatus in
     uniffi_logins_fn_method_loginstore_delete_undecryptable_records_for_remote_replacement(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
-})
+}
 }
     
 open func findLoginToUpdate(look: LoginEntry)throws  -> Login?  {
@@ -1513,6 +1084,24 @@ open func listCandidates()throws  -> [LoginCandidate]  {
         uniffiCallStatus in
     uniffi_logins_fn_method_loginstore_list_candidates(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Like `list_candidates()`, but only the logins whose origin is one of `origins`, or whose
+     * host is one of `domains` or a subdomain of one. Meant as a pre-filter for consumers with
+     * their own origin matching: the result is a superset of what they match, as long as
+     * `domains` holds the base domain (eTLD+1, which the caller computes) of every host they
+     * accept subdomains of.
+     */
+open func listCandidatesByOrigin(origins: [String], domains: [String])throws  -> [LoginCandidate]  {
+    return try  FfiConverterSequenceTypeLoginCandidate.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
+        uniffiCallStatus in
+    uniffi_logins_fn_method_loginstore_list_candidates_by_origin(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(origins),
+        FfiConverterSequenceString.lower(domains),uniffiCallStatus
     )
 })
 }
@@ -1958,100 +1547,44 @@ public func FfiConverterTypeLoginsBridgedEngine_lower(_ value: LoginsBridgedEngi
 
 
 
+/**
+ * What `check_decryptability()` found, see there.
+ */
+public struct DecryptabilityReport: Equatable, Hashable {
+    public var total: UInt64
+    public var undecryptable: UInt64
 
-
-public protocol ManagedEncryptorDecryptorProtocol: AnyObject, Sendable {
-    
-}
-open class ManagedEncryptorDecryptor: ManagedEncryptorDecryptorProtocol, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(total: UInt64, undecryptable: UInt64) {
+        self.total = total
+        self.undecryptable = undecryptable
     }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_logins_fn_clone_managedencryptordecryptor(self.handle, $0) }
-    }
-public convenience init(keyManager: KeyManager) {
-    let handle =
-        try! rustCall() {
-        uniffiCallStatus in
-    uniffi_logins_fn_constructor_managedencryptordecryptor_new(
-        FfiConverterTypeKeyManager_lower(keyManager),uniffiCallStatus
-    )
-}
-    self.init(unsafeFromHandle: handle)
-}
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_logins_fn_free_managedencryptordecryptor(handle, $0) }
-    }
-
-    
 
     
 
     
 }
 
+#if compiler(>=6)
+extension DecryptabilityReport: Sendable {}
+#endif
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeManagedEncryptorDecryptor: FfiConverter {
-    typealias FfiType = UInt64
-    typealias SwiftType = ManagedEncryptorDecryptor
-
-    public static func lift(_ handle: UInt64) throws -> ManagedEncryptorDecryptor {
-        return ManagedEncryptorDecryptor(unsafeFromHandle: handle)
+public struct FfiConverterTypeDecryptabilityReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DecryptabilityReport {
+        return
+            try DecryptabilityReport(
+                total: FfiConverterUInt64.read(from: &buf), 
+                undecryptable: FfiConverterUInt64.read(from: &buf)
+        )
     }
 
-    public static func lower(_ value: ManagedEncryptorDecryptor) -> UInt64 {
-        return value.uniffiCloneHandle()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ManagedEncryptorDecryptor {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: ManagedEncryptorDecryptor, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
+    public static func write(_ value: DecryptabilityReport, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.total, into: &buf)
+        FfiConverterUInt64.write(value.undecryptable, into: &buf)
     }
 }
 
@@ -2059,133 +1592,16 @@ public struct FfiConverterTypeManagedEncryptorDecryptor: FfiConverter {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeManagedEncryptorDecryptor_lift(_ handle: UInt64) throws -> ManagedEncryptorDecryptor {
-    return try FfiConverterTypeManagedEncryptorDecryptor.lift(handle)
+public func FfiConverterTypeDecryptabilityReport_lift(_ buf: RustBuffer) throws -> DecryptabilityReport {
+    return try FfiConverterTypeDecryptabilityReport.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeManagedEncryptorDecryptor_lower(_ value: ManagedEncryptorDecryptor) -> UInt64 {
-    return FfiConverterTypeManagedEncryptorDecryptor.lower(value)
+public func FfiConverterTypeDecryptabilityReport_lower(_ value: DecryptabilityReport) -> RustBuffer {
+    return FfiConverterTypeDecryptabilityReport.lower(value)
 }
-
-
-
-
-
-
-public protocol StaticKeyManagerProtocol: AnyObject, Sendable {
-    
-}
-open class StaticKeyManager: StaticKeyManagerProtocol, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_logins_fn_clone_statickeymanager(self.handle, $0) }
-    }
-public convenience init(key: String) {
-    let handle =
-        try! rustCall() {
-        uniffiCallStatus in
-    uniffi_logins_fn_constructor_statickeymanager_new(
-        FfiConverterString.lower(key),uniffiCallStatus
-    )
-}
-    self.init(unsafeFromHandle: handle)
-}
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_logins_fn_free_statickeymanager(handle, $0) }
-    }
-
-    
-
-    
-
-    
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeStaticKeyManager: FfiConverter {
-    typealias FfiType = UInt64
-    typealias SwiftType = StaticKeyManager
-
-    public static func lift(_ handle: UInt64) throws -> StaticKeyManager {
-        return StaticKeyManager(unsafeFromHandle: handle)
-    }
-
-    public static func lower(_ value: StaticKeyManager) -> UInt64 {
-        return value.uniffiCloneHandle()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StaticKeyManager {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: StaticKeyManager, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeStaticKeyManager_lift(_ handle: UInt64) throws -> StaticKeyManager {
-    return try FfiConverterTypeStaticKeyManager.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeStaticKeyManager_lower(_ value: StaticKeyManager) -> UInt64 {
-    return FfiConverterTypeStaticKeyManager.lower(value)
-}
-
-
 
 
 /**
@@ -2596,64 +2012,6 @@ public func FfiConverterTypeLoginMeta_lower(_ value: LoginMeta) -> RustBuffer {
 }
 
 
-/**
- * Metrics tracking deletion of logins that cannot be decrypted, see `delete_undecryptable_records_for_remote_replacement`
- * for more details
- */
-public struct LoginsDeletionMetrics: Equatable, Hashable {
-    public var localDeleted: UInt64
-    public var mirrorDeleted: UInt64
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(localDeleted: UInt64, mirrorDeleted: UInt64) {
-        self.localDeleted = localDeleted
-        self.mirrorDeleted = mirrorDeleted
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension LoginsDeletionMetrics: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeLoginsDeletionMetrics: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoginsDeletionMetrics {
-        return
-            try LoginsDeletionMetrics(
-                localDeleted: FfiConverterUInt64.read(from: &buf), 
-                mirrorDeleted: FfiConverterUInt64.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: LoginsDeletionMetrics, into buf: inout [UInt8]) {
-        FfiConverterUInt64.write(value.localDeleted, into: &buf)
-        FfiConverterUInt64.write(value.mirrorDeleted, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeLoginsDeletionMetrics_lift(_ buf: RustBuffer) throws -> LoginsDeletionMetrics {
-    return try FfiConverterTypeLoginsDeletionMetrics.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeLoginsDeletionMetrics_lower(_ value: LoginsDeletionMetrics) -> RustBuffer {
-    return FfiConverterTypeLoginsDeletionMetrics.lower(value)
-}
-
-
 public struct RunMaintenanceOptions: Equatable, Hashable {
     public var deleteUndecryptableRecordsForRemoteReplacement: Bool
 
@@ -2775,6 +2133,79 @@ public func FfiConverterTypeBulkResultEntry_lift(_ buf: RustBuffer) throws -> Bu
 #endif
 public func FfiConverterTypeBulkResultEntry_lower(_ value: BulkResultEntry) -> RustBuffer {
     return FfiConverterTypeBulkResultEntry.lower(value)
+}
+
+
+
+
+public enum KeyRegenerationEventReason: Equatable, Hashable {
+    
+    case lost
+    case corrupt
+    case other
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension KeyRegenerationEventReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyRegenerationEventReason: FfiConverterRustBuffer {
+    typealias SwiftType = KeyRegenerationEventReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyRegenerationEventReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .lost
+        
+        case 2: return .corrupt
+        
+        case 3: return .other
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KeyRegenerationEventReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .lost:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .corrupt:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .other:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyRegenerationEventReason_lift(_ buf: RustBuffer) throws -> KeyRegenerationEventReason {
+    return try FfiConverterTypeKeyRegenerationEventReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyRegenerationEventReason_lower(_ value: KeyRegenerationEventReason) -> RustBuffer {
+    return FfiConverterTypeKeyRegenerationEventReason.lower(value)
 }
 
 
@@ -3326,42 +2757,6 @@ fileprivate struct FfiConverterSequenceTypeBulkResultEntry: FfiConverterRustBuff
     }
 }
 /**
- * Check that key is still valid using the output of `create_canary`.
- */
-public func checkCanary(canary: String, text: String, encryptionKey: String)throws  -> Bool  {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
-        uniffiCallStatus in
-    uniffi_logins_fn_func_check_canary(
-        FfiConverterString.lower(canary),
-        FfiConverterString.lower(text),
-        FfiConverterString.lower(encryptionKey),uniffiCallStatus
-    )
-})
-}
-/**
- * Create a "canary" string, which can be used to test if the encryption
- */
-public func createCanary(text: String, encryptionKey: String)throws  -> String  {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
-        uniffiCallStatus in
-    uniffi_logins_fn_func_create_canary(
-        FfiConverterString.lower(text),
-        FfiConverterString.lower(encryptionKey),uniffiCallStatus
-    )
-})
-}
-/**
- * We expose the crypto primitives on the namespace
- * Create a new, random, encryption key.
- */
-public func createKey()throws  -> String  {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeLoginsApiError_lift) {
-        uniffiCallStatus in
-    uniffi_logins_fn_func_create_key(uniffiCallStatus
-    )
-})
-}
-/**
  * Create a LoginStore with StaticKeyManager by passing in a db path and a
  * static key
  */
@@ -3375,30 +2770,14 @@ public func createLoginStoreWithStaticKeyManager(path: String, key: String) -> L
 })
 }
 /**
- * Similar to create_static_key_manager above, create a
- * ManagedEncryptorDecryptor by passing in a KeyManager
+ * Record key regeneration metrics
  */
-public func createManagedEncdec(keyManager: KeyManager) -> EncryptorDecryptor  {
-    return try!  FfiConverterTypeEncryptorDecryptor_lift(try! rustCall() {
+public func recordKeyRegenerationEvent(reason: KeyRegenerationEventReason)  {try! rustCall() {
         uniffiCallStatus in
-    uniffi_logins_fn_func_create_managed_encdec(
-        FfiConverterTypeKeyManager_lower(keyManager),uniffiCallStatus
+    uniffi_logins_fn_func_record_key_regeneration_event(
+        FfiConverterTypeKeyRegenerationEventReason_lower(reason),uniffiCallStatus
     )
-})
 }
-/**
- * Utility function to create a StaticKeyManager to be used for the time
- * being until support lands for [trait implementation of an UniFFI
- * interface](https://mozilla.github.io/uniffi-rs/next/proc_macro/index.html#structs-implementing-traits)
- * in UniFFI.
- */
-public func createStaticKeyManager(key: String) -> KeyManager  {
-    return try!  FfiConverterTypeKeyManager_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_logins_fn_func_create_static_key_manager(
-        FfiConverterString.lower(key),uniffiCallStatus
-    )
-})
 }
 
 private enum InitializationResult {
@@ -3416,31 +2795,10 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_logins_checksum_func_check_canary() != 3611) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_func_create_canary() != 45063) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_func_create_key() != 22260) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_logins_checksum_func_create_login_store_with_static_key_manager() != 36971) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_logins_checksum_func_create_managed_encdec() != 35816) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_func_create_static_key_manager() != 61617) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_method_encryptordecryptor_decrypt() != 2802) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_method_encryptordecryptor_encrypt() != 52817) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_method_keymanager_get_key() != 43828) {
+    if (uniffi_logins_checksum_func_record_key_regeneration_event() != 4843) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_logins_checksum_method_loginstore_add() != 53186) {
@@ -3464,6 +2822,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_logins_checksum_method_loginstore_bridged_engine() != 17864) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_logins_checksum_method_loginstore_check_decryptability() != 21825) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_logins_checksum_method_loginstore_count() != 14902) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3485,7 +2846,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_logins_checksum_method_loginstore_delete_many() != 35553) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_logins_checksum_method_loginstore_delete_undecryptable_records_for_remote_replacement() != 3722) {
+    if (uniffi_logins_checksum_method_loginstore_delete_undecryptable_records_for_remote_replacement() != 18756) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_logins_checksum_method_loginstore_find_login_to_update() != 3878) {
@@ -3513,6 +2874,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_logins_checksum_method_loginstore_list_candidates() != 2252) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_logins_checksum_method_loginstore_list_candidates_by_origin() != 40597) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_logins_checksum_method_loginstore_record_breach_alert_dismissal() != 64238) {
@@ -3587,18 +2951,11 @@ private let initializationResult: InitializationResult = {
     if (uniffi_logins_checksum_method_loginsbridgedengine_wipe() != 16170) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_logins_checksum_constructor_loginstore_new() != 22780) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_constructor_managedencryptordecryptor_new() != 6740) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_logins_checksum_constructor_statickeymanager_new() != 3408) {
+    if (uniffi_logins_checksum_constructor_loginstore_new() != 24555) {
         return InitializationResult.apiChecksumMismatch
     }
 
-    uniffiCallbackInitEncryptorDecryptor()
-    uniffiCallbackInitKeyManager()
+    uniffiEnsureDbCryptoInitialized()
     return InitializationResult.ok
 }()
 

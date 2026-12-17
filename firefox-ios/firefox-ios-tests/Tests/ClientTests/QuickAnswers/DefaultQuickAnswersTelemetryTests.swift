@@ -24,30 +24,38 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
     func test_recordEvent_whenQuickAnswersRequested_thenGleanIsCalled() throws {
         let subject = createSubject()
         let event = GleanMetrics.AiQuickAnswers.requested
+        typealias EventExtrasType = GleanMetrics.AiQuickAnswers.RequestedExtra
 
-        subject.quickAnswersRequested()
+        let expectedModel = QuickAnswersKit.QuickAnswersModel.exa
 
+        subject.quickAnswersRequested(model: expectedModel)
+
+        let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
         let savedMetric = try XCTUnwrap(
-            mockGleanWrapper.savedEvents.first as? EventMetricType<NoExtras>
+            mockGleanWrapper.savedEvents.first as? EventMetricType<EventExtrasType>
         )
 
-        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 1)
-        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 0)
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
+        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 0)
+        XCTAssertEqual(savedExtras.model, expectedModel.rawValue)
         XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
     }
 
     func test_recordEvent_whenRecordingStarted_thenGleanIsCalled() throws {
         let subject = createSubject()
         let event = GleanMetrics.AiQuickAnswers.recordingStarted
+        typealias EventExtrasType = GleanMetrics.AiQuickAnswers.RecordingStartedExtra
 
-        subject.recordingStarted()
+        subject.recordingStarted(isFollowUp: true)
 
+        let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
         let savedMetric = try XCTUnwrap(
-            mockGleanWrapper.savedEvents.first as? EventMetricType<NoExtras>
+            mockGleanWrapper.savedEvents.first as? EventMetricType<EventExtrasType>
         )
 
-        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 1)
-        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 0)
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
+        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 0)
+        XCTAssertEqual(savedExtras.isFollowUp, true)
         XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
     }
 
@@ -59,7 +67,7 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
         let expectedOutcome = true
         let expectedErrorType = "some_error"
 
-        subject.recordingCompleted(outcome: expectedOutcome, errorType: expectedErrorType)
+        subject.recordingCompleted(outcome: expectedOutcome, errorType: expectedErrorType, isFollowUp: false)
 
         let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
         let savedMetric = try XCTUnwrap(
@@ -69,21 +77,25 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
         XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
         XCTAssertEqual(savedExtras.outcome, expectedOutcome)
         XCTAssertEqual(savedExtras.errorType, expectedErrorType)
+        XCTAssertEqual(savedExtras.isFollowUp, false)
         XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
     }
 
     func test_recordEvent_whenResultsStarted_thenGleanIsCalled() throws {
         let subject = createSubject()
         let event = GleanMetrics.AiQuickAnswers.resultsStarted
+        typealias EventExtrasType = GleanMetrics.AiQuickAnswers.ResultsStartedExtra
 
-        subject.resultsStarted()
+        subject.resultsStarted(isFollowUp: true)
 
+        let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
         let savedMetric = try XCTUnwrap(
-            mockGleanWrapper.savedEvents.compactMap { $0 as? EventMetricType<NoExtras> }.first
+            mockGleanWrapper.savedEvents.compactMap { $0 as? EventMetricType<EventExtrasType> }.first
         )
 
-        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 1)
-        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 0)
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
+        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 0)
+        XCTAssertEqual(savedExtras.isFollowUp, true)
         XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
     }
 
@@ -94,8 +106,14 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
 
         let expectedOutcome = false
         let expectedErrorType = "some_error"
+        let expectedModel = QuickAnswersKit.QuickAnswersModel.liner
 
-        subject.resultsCompleted(outcome: expectedOutcome, errorType: expectedErrorType)
+        subject.resultsCompleted(
+            outcome: expectedOutcome,
+            errorType: expectedErrorType,
+            model: expectedModel,
+            isFollowUp: true
+        )
 
         let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
         let savedMetric = try XCTUnwrap(
@@ -104,6 +122,42 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
 
         XCTAssertEqual(savedExtras.outcome, expectedOutcome)
         XCTAssertEqual(savedExtras.errorType, expectedErrorType)
+        XCTAssertEqual(savedExtras.model, expectedModel.rawValue)
+        XCTAssertEqual(savedExtras.isFollowUp, true)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
+    }
+
+    func test_recordEvent_whenMicrophonePermissionDenied_thenGleanIsCalled() throws {
+        let subject = createSubject()
+        let event = GleanMetrics.AiQuickAnswers.permissionDenied
+        typealias EventExtrasType = GleanMetrics.AiQuickAnswers.PermissionDeniedExtra
+
+        subject.permissionDenied(permission: .microphone)
+
+        let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
+        let savedMetric = try XCTUnwrap(
+            mockGleanWrapper.savedEvents.first as? EventMetricType<EventExtrasType>
+        )
+
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
+        XCTAssertEqual(savedExtras.permission, "microphone")
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
+    }
+
+    func test_recordEvent_whenSpeechRecognitionPermissionDenied_thenGleanIsCalled() throws {
+        let subject = createSubject()
+        let event = GleanMetrics.AiQuickAnswers.permissionDenied
+        typealias EventExtrasType = GleanMetrics.AiQuickAnswers.PermissionDeniedExtra
+
+        subject.permissionDenied(permission: .speechRecognition)
+
+        let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
+        let savedMetric = try XCTUnwrap(
+            mockGleanWrapper.savedEvents.first as? EventMetricType<EventExtrasType>
+        )
+
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
+        XCTAssertEqual(savedExtras.permission, "speech_recognition")
         XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
     }
 
@@ -140,8 +194,8 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
     func test_resultsTime_whenResultsStartedThenCompleted_thenTimingIsAccumulated() {
         let subject = createSubject()
 
-        subject.resultsStarted()
-        subject.resultsCompleted(outcome: true, errorType: nil)
+        subject.resultsStarted(isFollowUp: false)
+        subject.resultsCompleted(outcome: true, errorType: nil, model: .exa, isFollowUp: false)
 
         XCTAssertEqual(mockGleanWrapper.startTimingCalled, 1)
         XCTAssertEqual(mockGleanWrapper.stopAndAccumulateCalled, 1)
@@ -150,7 +204,7 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
     func test_resultsTime_whenResultsStartedThenClosed_thenTimingIsCancelled() {
         let subject = createSubject()
 
-        subject.resultsStarted()
+        subject.resultsStarted(isFollowUp: false)
         subject.closed()
 
         XCTAssertEqual(mockGleanWrapper.startTimingCalled, 1)
@@ -174,6 +228,57 @@ final class DefaultQuickAnswersTelemetryTests: XCTestCase {
 
         XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
         XCTAssertEqual(savedExtras.agreed, expectedAgreed)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
+    }
+
+    func test_recordEvent_whenReturnPillShown_thenGleanIsCalled() throws {
+        let subject = createSubject()
+        let event = GleanMetrics.AiQuickAnswers.returnPillShown
+
+        subject.returnPillShown()
+
+        let savedMetric = try XCTUnwrap(
+            mockGleanWrapper.savedEvents.first as? EventMetricType<NoExtras>
+        )
+
+        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 1)
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 0)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
+    }
+
+    func test_recordEvent_whenReturnPillTapped_thenGleanIsCalled() throws {
+        let subject = createSubject()
+        let event = GleanMetrics.AiQuickAnswers.returnPillTapped
+        typealias EventExtrasType = GleanMetrics.AiQuickAnswers.ReturnPillTappedExtra
+
+        subject.returnPillTapped(isMinimized: true)
+
+        let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
+        let savedMetric = try XCTUnwrap(
+            mockGleanWrapper.savedEvents.first as? EventMetricType<EventExtrasType>
+        )
+
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
+        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 0)
+        XCTAssertEqual(savedExtras.isMinimized, true)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
+    }
+
+    func test_recordEvent_whenReturnPillDismissed_thenGleanIsCalled() throws {
+        let subject = createSubject()
+        let event = GleanMetrics.AiQuickAnswers.returnPillDismissed
+        typealias EventExtrasType = GleanMetrics.AiQuickAnswers.ReturnPillDismissedExtra
+
+        subject.returnPillDismissed(reason: .newSession)
+
+        let savedExtras = try XCTUnwrap(mockGleanWrapper.savedExtras.first as? EventExtrasType)
+        let savedMetric = try XCTUnwrap(
+            mockGleanWrapper.savedEvents.first as? EventMetricType<EventExtrasType>
+        )
+
+        XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
+        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 0)
+        XCTAssertEqual(savedExtras.reason, "new_session")
         XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
     }
 

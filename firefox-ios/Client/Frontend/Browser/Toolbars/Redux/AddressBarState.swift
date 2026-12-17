@@ -11,18 +11,11 @@ import SummarizeKit
 @Copyable
 struct AddressBarState: StateType, Sendable, Equatable {
     var windowUUID: WindowUUID
-    // The address bar's back/forward buttons, shown only when the navigation toolbar is hidden (e.g. compact layout). 
-    var navigationActionsState: NavigationActionsState
-    var leadingPageActions: [ToolbarActionConfiguration]
-    var trailingPageActions: [ToolbarActionConfiguration]
-    var browserActions: [ToolbarActionConfiguration]
     var editingAccessoryAction: ToolbarActionConfiguration?
-    let borderPosition: AddressToolbarBorderPosition?
     var url: URL?
     var searchTerm: String?
-    var lockIconButtonA11yId: String?
-    var lockIconImageName: String?
-    var lockIconNeedsTheming: Bool
+    var hasOnlySecureContent: Bool?
+    var isWebsiteMode: Bool
     var safeListedURLImageName: String?
     var isEditing: Bool
     var shouldShowKeyboard: Bool
@@ -44,21 +37,6 @@ struct AddressBarState: StateType, Sendable, Equatable {
         isEnabled: true,
         a11yLabel: AccessibilityIdentifiers.GeneralizedIdentifiers.back,
         a11yId: AccessibilityIdentifiers.Browser.UrlBar.cancelButton)
-
-    private static let cancelEditTextAction = ToolbarActionConfiguration(
-        actionType: .cancelEdit,
-        actionLabel: .CancelString, // Use .AddressToolbar.CancelEditButtonLabel starting v138 (localization)
-        isFlippedForRTL: true,
-        isEnabled: true,
-        a11yLabel: .CancelString, // Use .AddressToolbar.CancelEditButtonLabel starting v138 (localization)
-        a11yId: AccessibilityIdentifiers.Browser.UrlBar.cancelButton)
-
-    private static let newTabAction = ToolbarActionConfiguration(
-        actionType: .newTab,
-        iconName: StandardImageIdentifiers.Large.plus,
-        isEnabled: true,
-        a11yLabel: .Toolbars.NewTabButton,
-        a11yId: AccessibilityIdentifiers.Toolbar.addNewTabButton)
 
     private static let googleLensAction = ToolbarActionConfiguration(
         actionType: .googleLens,
@@ -85,17 +63,11 @@ struct AddressBarState: StateType, Sendable, Equatable {
     init(windowUUID: WindowUUID) {
         self.init(
             windowUUID: windowUUID,
-            navigationActionsState: NavigationActionsState(windowUUID: windowUUID),
-            leadingPageActions: [],
-            trailingPageActions: [],
-            browserActions: [],
             editingAccessoryAction: nil,
-            borderPosition: nil,
             url: nil,
             searchTerm: nil,
-            lockIconButtonA11yId: nil,
-            lockIconImageName: nil,
-            lockIconNeedsTheming: true,
+            hasOnlySecureContent: nil,
+            isWebsiteMode: false,
             safeListedURLImageName: nil,
             isEditing: false,
             shouldShowKeyboard: false,
@@ -112,17 +84,11 @@ struct AddressBarState: StateType, Sendable, Equatable {
     }
 
     init(windowUUID: WindowUUID,
-         navigationActionsState: NavigationActionsState,
-         leadingPageActions: [ToolbarActionConfiguration],
-         trailingPageActions: [ToolbarActionConfiguration],
-         browserActions: [ToolbarActionConfiguration],
          editingAccessoryAction: ToolbarActionConfiguration?,
-         borderPosition: AddressToolbarBorderPosition?,
          url: URL?,
          searchTerm: String?,
-         lockIconButtonA11yId: String?,
-         lockIconImageName: String?,
-         lockIconNeedsTheming: Bool,
+         hasOnlySecureContent: Bool?,
+         isWebsiteMode: Bool,
          safeListedURLImageName: String?,
          isEditing: Bool,
          shouldShowKeyboard: Bool,
@@ -136,17 +102,11 @@ struct AddressBarState: StateType, Sendable, Equatable {
          alternativeSearchEngine: SearchEngineModel?,
          isNovaDesignEnabled: Bool) {
         self.windowUUID = windowUUID
-        self.navigationActionsState = navigationActionsState
-        self.leadingPageActions = leadingPageActions
-        self.trailingPageActions = trailingPageActions
-        self.browserActions = browserActions
         self.editingAccessoryAction = editingAccessoryAction
-        self.borderPosition = borderPosition
         self.url = url
         self.searchTerm = searchTerm
-        self.lockIconButtonA11yId = lockIconButtonA11yId
-        self.lockIconImageName = lockIconImageName
-        self.lockIconNeedsTheming = lockIconNeedsTheming
+        self.hasOnlySecureContent = hasOnlySecureContent
+        self.isWebsiteMode = isWebsiteMode
         self.safeListedURLImageName = safeListedURLImageName
         self.isEditing = isEditing
         self.shouldShowKeyboard = shouldShowKeyboard
@@ -168,6 +128,24 @@ struct AddressBarState: StateType, Sendable, Equatable {
         switch action {
         case .didKeyboardRequestChange(let shouldShow):
             return state.copy(shouldShowKeyboard: shouldShow)
+        case .cancelEdit(let url):
+            return handleCancelEditAction(state: state, url: url)
+        case .searchTermDidSet(let searchTerm):
+            return handleSearchTermDidSetAction(state: state, searchTerm: searchTerm)
+        case .lockIconChanged(let hasOnlySecureContent, let isWebsiteMode):
+            return state
+                .copy(hasOnlySecureContent: hasOnlySecureContent)
+                .copy(isWebsiteMode: isWebsiteMode)
+        case .searchTermDidChange(let isEmpty):
+            return handleSearchTermDidChangeAction(state: state, isEmpty: isEmpty)
+        case .searchTermDidClear:
+            return handleSearchTermDidClearAction(state: state)
+        case .websiteLoadingStateDidChange(let isLoading):
+            return state.copy(isLoading: isLoading)
+        case .canSummarizeDidChange(let canSummarize):
+            return state.copy(canSummarize: canSummarize)
+        case .readerModeStateDidChange(let readerModeState):
+            return state.copy(readerModeState: readerModeState)
         default:
             return defaultState(from: state)
         }
@@ -184,12 +162,6 @@ struct AddressBarState: StateType, Sendable, Equatable {
         case ToolbarActionType.didLoadToolbars:
             return handleDidLoadToolbarsAction(state: state, action: action)
 
-        case ToolbarActionType.numberOfTabsChanged:
-            return handleNumberOfTabsChangedAction(state: state, action: action)
-
-        case ToolbarActionType.didSetTabScreenshot:
-            return handleDidSetTabScreenshotAction(state: state, action: action)
-
         // Translation related actions
         case TranslationsActionType.didStartTranslatingPage,
             TranslationsActionType.translationCompleted,
@@ -198,60 +170,11 @@ struct AddressBarState: StateType, Sendable, Equatable {
             TranslationsActionType.didTranslationSettingsChange:
             return handleLeadingPageTranslationAction(state: state, action: action)
 
-        case ToolbarActionType.didSummarizeSettingsChange:
-            return handleSummarizeStateChangedAction(state: state, action: action)
-
-        case ToolbarActionType.readerModeStateChanged:
-            return handleReaderModeStateChangedAction(state: state, action: action)
-
-        case ToolbarActionType.websiteLoadingStateDidChange:
-            return handleWebsiteLoadingStateDidChangeAction(state: state, action: action)
-
         case ToolbarActionType.urlDidChange:
             return handleUrlDidChangeAction(state: state, action: action)
 
-        case ToolbarActionType.lockIconChanged:
-            return handleLockIconChangedAction(state: state, action: action)
-
-        case ToolbarActionType.backForwardButtonStateChanged:
-            return handleBackForwardButtonStateChangedAction(state: state, action: action)
-
-        case ToolbarActionType.traitCollectionDidChange:
-            return handleTraitCollectionDidChangeAction(state: state, action: action)
-
-        case ToolbarActionType.showMenuWarningBadge:
-            return handleShowMenuWarningBadgeAction(state: state, action: action)
-
-        case ToolbarActionType.borderPositionChanged,
-            ToolbarActionType.toolbarPositionChanged:
-            return handlePositionChangedAction(state: state, action: action)
-
-        case ToolbarActionType.didPasteSearchTerm:
-            return handleDidPasteSearchTermAction(state: state, action: action)
-
         case ToolbarActionType.didStartEditingUrl:
             return handleDidStartEditingUrlAction(state: state, action: action)
-
-        case ToolbarActionType.cancelEditOnHomepage:
-            return handleCancelEditOnHomepageAction(state: state, action: action)
-
-        case ToolbarActionType.cancelEdit:
-            return handleCancelEditAction(state: state, action: action)
-
-        case ToolbarActionType.didSetTextInLocationView:
-            return handleDidSetTextInLocationViewAction(state: state, action: action)
-
-        case ToolbarActionType.clearSearch:
-            return handleClearSearchAction(state: state, action: action)
-
-        case ToolbarActionType.didDeleteSearchTerm:
-            return handleDidDeleteSearchTermAction(state: state, action: action)
-
-        case ToolbarActionType.didEnterSearchTerm:
-            return handleDidEnterSearchTermAction(state: state, action: action)
-
-        case ToolbarActionType.didSetSearchTerm:
-            return handleDidSetSearchTermAction(state: state, action: action)
 
         case ToolbarActionType.didStartTyping:
             return handleDidStartTypingAction(state: state, action: action)
@@ -272,23 +195,14 @@ struct AddressBarState: StateType, Sendable, Equatable {
 
     @MainActor
     private static func handleDidLoadToolbarsAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction,
-              let borderPosition = toolbarAction.addressBorderPosition else {
-            return defaultState(from: state)
-        }
+        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
 
         return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: [])
-            .copy(trailingPageActions: [])
-            .copy(browserActions: [])
             .copy(editingAccessoryAction: nil)
-            .copy(borderPosition: borderPosition)
             .copy(url: nil)
             .copy(searchTerm: nil)
-            .copy(lockIconButtonA11yId: nil)
-            .copy(lockIconImageName: nil)
-            .copy(lockIconNeedsTheming: true)
+            .copy(hasOnlySecureContent: nil)
+            .copy(isWebsiteMode: false)
             .copy(safeListedURLImageName: nil)
             .copy(isEditing: false)
             .copy(shouldShowKeyboard: false)
@@ -303,121 +217,14 @@ struct AddressBarState: StateType, Sendable, Equatable {
     }
 
     @MainActor
-    private static func handleNumberOfTabsChangedAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        return state.copy(
-            browserActions: browserActions(action: toolbarAction, addressBarState: state, isEditing: state.isEditing)
-        )
-    }
-
-    @MainActor
-    private static func handleDidSetTabScreenshotAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        return state.copy(
-            browserActions: browserActions(action: toolbarAction, addressBarState: state, isEditing: state.isEditing)
-        )
-    }
-
-    @MainActor
     private static func handleLeadingPageTranslationAction(state: Self, action: Action) -> Self {
         guard let translationsAction = action as? TranslationsAction else {
             return defaultState(from: state)
         }
 
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
         let translationConfiguration = translationsAction.translationConfiguration
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: translationConfiguration,
-            isEditing: state.isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
         return state
-            .copy(leadingPageActions: leadingPageActions)
             .copy(translationConfiguration: translationConfiguration)
-    }
-
-    @MainActor
-    private static func handleSummarizeStateChangedAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else {
-            return defaultState(from: state)
-        }
-
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let canSummarize = toolbarAction.canSummarize
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: state.isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-
-        return state
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(canSummarize: canSummarize)
-    }
-
-    @MainActor
-    private static func handleReaderModeStateChangedAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let lockIconImageName = toolbarAction.readerModeState == .active ? nil : state.lockIconImageName
-        let canSummarize = toolbarAction.canSummarize
-        let readerModeState = toolbarAction.readerModeState
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: state.isEmptySearch,
-            readerModeState: readerModeState,
-            canSummarize: canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-        return state
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(lockIconImageName: lockIconImageName)
-            .copy(readerModeState: readerModeState)
-            .copy(canSummarize: canSummarize)
-    }
-
-    @MainActor
-    private static func handleWebsiteLoadingStateDidChangeAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let isLoading = toolbarAction.isLoading ?? state.isLoading
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: state.isEditing,
-            isHomepage: state.url == nil,
-            isLoading: isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: state.isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-
-        return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(isLoading: isLoading)
     }
 
     @MainActor
@@ -427,36 +234,12 @@ struct AddressBarState: StateType, Sendable, Equatable {
         let isEmptySearch = toolbarAction.url == nil
         let translationConfiguration = resolveTranslationConfig(from: toolbarAction,
                                                                 existingConfig: state.translationConfiguration)
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: translationConfiguration,
-            isEditing: state.isEditing,
-            isHomepage: isEmptySearch,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
 
         return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction,
-                                                 addressBarState: state,
-                                                 isEditing: state.isEditing))
             .copy(url: toolbarAction.url)
             .copy(searchTerm: nil)
-            .copy(lockIconButtonA11yId: toolbarAction.lockIconButtonA11yId ?? state.lockIconButtonA11yId)
-            .copy(lockIconImageName: toolbarAction.lockIconImageName ?? state.lockIconImageName)
-            .copy(lockIconNeedsTheming: toolbarAction.lockIconNeedsTheming ?? state.lockIconNeedsTheming)
+            .copy(hasOnlySecureContent: toolbarAction.hasOnlySecureContent ?? state.hasOnlySecureContent)
+            .copy(isWebsiteMode: toolbarAction.isWebsiteMode ?? state.isWebsiteMode)
             .copy(safeListedURLImageName: toolbarAction.safeListedURLImageName)
             .copy(translationConfiguration: translationConfiguration)
             .copy(isEmptySearch: isEmptySearch)
@@ -473,179 +256,13 @@ struct AddressBarState: StateType, Sendable, Equatable {
     }
 
     @MainActor
-    private static func handleLockIconChangedAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        return state
-            .copy(lockIconButtonA11yId: toolbarAction.lockIconButtonA11yId ?? state.lockIconButtonA11yId)
-            .copy(lockIconImageName: toolbarAction.lockIconImageName ?? state.lockIconImageName)
-            .copy(lockIconNeedsTheming: toolbarAction.lockIconNeedsTheming ?? state.lockIconNeedsTheming)
-    }
-
-    @MainActor
-    private static func handleBackForwardButtonStateChangedAction(state: Self, action: Action) -> Self {
-        guard action is ToolbarAction else { return defaultState(from: state) }
-
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: state.isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: state.isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-        return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(searchTerm: nil)
-    }
-
-    @MainActor
-    private static func handleTraitCollectionDidChangeAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(
-            windowUUID: state.windowUUID,
-            isNovaDesignEnabled: state.isNovaDesignEnabled,
-            isShowingTopTabs: toolbarAction.isShowingTopTabs,
-            isShowingNavigationToolbar: toolbarAction.isShowingNavigationToolbar
-        )
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: state.isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: state.isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-        return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction,
-                                                 addressBarState: state,
-                                                 isEditing: state.isEditing))
-    }
-
-    @MainActor
-    private static func handleShowMenuWarningBadgeAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: state.isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: state.isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-        return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction,
-                                                 addressBarState: state,
-                                                 isEditing: state.isEditing))
-    }
-
-    @MainActor
-    private static func handlePositionChangedAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let toolbarPosition: AddressToolbarPosition? = switch toolbarAction.toolbarPosition {
-        case .top: .top
-        case .bottom: .bottom
-        case nil: nil
-        }
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(
-            windowUUID: state.windowUUID,
-            isNovaDesignEnabled: state.isNovaDesignEnabled,
-            toolbarPosition: toolbarPosition
-        )
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: state.isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: state.isEditing,
-            isEmptySearch: state.isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-        return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction,
-                                                 addressBarState: state,
-                                                 isEditing: state.isEditing))
-            .copy(borderPosition: toolbarAction.addressBorderPosition)
-    }
-
-    @MainActor
-    private static func handleDidPasteSearchTermAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let isEmptySearch = toolbarAction.searchTerm == nil || toolbarAction.searchTerm?.isEmpty == true
+    private static func handleSearchTermDidSetAction(state: Self, searchTerm: String?) -> Self {
+        let isEmptySearch = searchTerm == nil || searchTerm?.isEmpty == true
         // This action always puts the address bar into editing mode.
-        // Declared once and reused so the actions computed here can never drift out of sync
-        let isEditing = true
 
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: isEditing,
-            isEmptySearch: isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
         return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction, addressBarState: state, isEditing: isEditing))
-            .copy(searchTerm: toolbarAction.searchTerm)
-            .copy(isEditing: isEditing)
+            .copy(searchTerm: searchTerm)
+            .copy(isEditing: true)
             .copy(shouldShowKeyboard: true)
             .copy(shouldSelectSearchTerm: false)
             .copy(didStartTyping: false)
@@ -662,28 +279,8 @@ struct AddressBarState: StateType, Sendable, Equatable {
         // This action always puts the address bar into editing mode.
         // Declared once and reused so the actions computed here can never drift out of sync
         let isEditing = true
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: isEditing,
-            isEmptySearch: isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
+
         return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction, addressBarState: state, isEditing: isEditing))
             .copy(searchTerm: searchTerm)
             .copy(isEditing: isEditing)
             .copy(shouldShowKeyboard: true)
@@ -693,51 +290,14 @@ struct AddressBarState: StateType, Sendable, Equatable {
     }
 
     @MainActor
-    private static func handleCancelEditOnHomepageAction(state: Self, action: Action) -> Self {
-        guard action is ToolbarAction else { return defaultState(from: state) }
-
-        if state.url == nil {
-            return handleCancelEditAction(state: state, action: action)
-        } else {
-            // This case can occur when scrolling on homepage or in search view
-            // and the user is still in isEditing mode (aka Cancel button is shown)
-            // But we don't show the keyboard and the cursor is not active
-            return state.copy(shouldShowKeyboard: false)
-        }
-    }
-
-    @MainActor
-    private static func handleCancelEditAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let url = toolbarAction.url ?? state.url
+    private static func handleCancelEditAction(state: Self, url: URL?) -> Self {
+        let url = url ?? state.url
         let isEmptySearch = url == nil
         // This action always leaves editing mode. Declared once and reused so the actions computed here
         // can never drift out of sync
         let isEditing = false
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: isEditing,
-            isHomepage: isEmptySearch,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: isEditing,
-            isEmptySearch: isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
 
         return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction, addressBarState: state, isEditing: isEditing))
             .copy(url: url)
             .copy(searchTerm: nil)
             .copy(isEditing: isEditing)
@@ -747,120 +307,19 @@ struct AddressBarState: StateType, Sendable, Equatable {
             .copy(isEmptySearch: isEmptySearch)
     }
 
-    @MainActor
-    private static func handleDidSetTextInLocationViewAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        let isEmptySearch = toolbarAction.searchTerm == nil || toolbarAction.searchTerm?.isEmpty == true
-        // This action always puts the address bar into editing mode.
-        // Declared once and reused so the actions computed here can never drift out of sync
-        let isEditing = true
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let leadingPageActions = LeadingPageActionsBuilder.getActions(
-            translationConfiguration: state.translationConfiguration,
-            isEditing: isEditing,
-            isHomepage: state.url == nil,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor,
-            isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: isEditing,
-            isEmptySearch: isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-
+    private static func handleSearchTermDidClearAction(state: Self) -> Self {
         return state
-            .copy(navigationActionsState: NavigationActionsState.reducer.legacyReducer(state.navigationActionsState, action))
-            .copy(leadingPageActions: leadingPageActions)
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(browserActions: browserActions(action: toolbarAction, addressBarState: state, isEditing: isEditing))
-            .copy(searchTerm: toolbarAction.searchTerm)
-            .copy(isEditing: isEditing)
-            .copy(shouldShowKeyboard: true)
-            .copy(shouldSelectSearchTerm: false)
-            .copy(didStartTyping: false)
-            .copy(isEmptySearch: isEmptySearch)
-    }
-
-    @MainActor
-    private static func handleClearSearchAction(state: Self, action: Action) -> Self {
-        guard action is ToolbarAction else { return defaultState(from: state) }
-
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: true,
-            isEmptySearch: true,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-        return state
-            .copy(trailingPageActions: trailingPageActions)
             .copy(searchTerm: nil)
             .copy(isEditing: true)
             .copy(isEmptySearch: true)
     }
 
-    @MainActor
-    private static func handleDidDeleteSearchTermAction(state: Self, action: Action) -> Self {
-        guard action is ToolbarAction else { return defaultState(from: state) }
-
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let isEditing = true
-        let isEmptySearch = true
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: isEditing,
-            isEmptySearch: isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
+    private static func handleSearchTermDidChangeAction(state: Self, isEmpty: Bool) -> Self {
         return state
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(isEditing: isEditing)
+            .copy(isEditing: true)
             .copy(shouldSelectSearchTerm: false)
             .copy(didStartTyping: true)
-            .copy(isEmptySearch: isEmptySearch)
-    }
-
-    @MainActor
-    private static func handleDidEnterSearchTermAction(state: Self, action: Action) -> Self {
-        guard action is ToolbarAction else { return defaultState(from: state) }
-
-        let hasAlternativeLocationColor = shouldShowAlternativeLocationColor(windowUUID: state.windowUUID,
-                                                                             isNovaDesignEnabled: state.isNovaDesignEnabled)
-        let isEditing = true
-        let isEmptySearch = false
-        let trailingPageActions = TrailingPageActionsBuilder.getActions(
-            isEditing: isEditing,
-            isEmptySearch: isEmptySearch,
-            readerModeState: state.readerModeState,
-            canSummarize: state.canSummarize,
-            isLoading: state.isLoading,
-            hasAlternativeLocationColor: hasAlternativeLocationColor
-        )
-        return state
-            .copy(trailingPageActions: trailingPageActions)
-            .copy(isEditing: isEditing)
-            .copy(shouldSelectSearchTerm: false)
-            .copy(didStartTyping: true)
-            .copy(isEmptySearch: isEmptySearch)
-    }
-
-    private static func handleDidSetSearchTermAction(state: Self, action: Action) -> Self {
-        guard let toolbarAction = action as? ToolbarAction else { return defaultState(from: state) }
-
-        return state
-            .copy(searchTerm: toolbarAction.searchTerm)
-            .copy(didStartTyping: false)
+            .copy(isEmptySearch: isEmpty)
     }
 
     private static func handleDidStartTypingAction(state: Self, action: Action) -> Self {
@@ -897,17 +356,11 @@ struct AddressBarState: StateType, Sendable, Equatable {
     static func defaultState(from state: AddressBarState) -> Self {
         return AddressBarState(
             windowUUID: state.windowUUID,
-            navigationActionsState: state.navigationActionsState,
-            leadingPageActions: state.leadingPageActions,
-            trailingPageActions: state.trailingPageActions,
-            browserActions: state.browserActions,
             editingAccessoryAction: state.editingAccessoryAction,
-            borderPosition: state.borderPosition,
             url: state.url,
             searchTerm: state.searchTerm,
-            lockIconButtonA11yId: state.lockIconButtonA11yId,
-            lockIconImageName: state.lockIconImageName,
-            lockIconNeedsTheming: state.lockIconNeedsTheming,
+            hasOnlySecureContent: state.hasOnlySecureContent,
+            isWebsiteMode: state.isWebsiteMode,
             safeListedURLImageName: state.safeListedURLImageName,
             isEditing: state.isEditing,
             shouldShowKeyboard: state.shouldShowKeyboard,
@@ -923,161 +376,9 @@ struct AddressBarState: StateType, Sendable, Equatable {
         )
     }
 
-    // MARK: - Address Toolbar Actions
-    @MainActor
-    private static func browserActions(
-        action: ToolbarAction,
-        addressBarState: AddressBarState,
-        isEditing: Bool
-    ) -> [ToolbarActionConfiguration] {
-        var actions = [ToolbarActionConfiguration]()
-
-        guard let toolbarState = store.state.componentState(ToolbarState.self,
-                                                            for: .toolbar,
-                                                            window: action.windowUUID)
-        else { return actions }
-
-        let isShowingNavigationToolbar = action.isShowingNavigationToolbar ?? toolbarState.isShowingNavigationToolbar
-        let isURLDidChangeAction = action.actionType as? ToolbarActionType == .urlDidChange
-        let isShowingTopTabs = action.isShowingTopTabs ?? toolbarState.isShowingTopTabs
-        let isHomepage = (isURLDidChangeAction ? action.url : toolbarState.addressToolbar.url) == nil
-        let isLoadAction = action.actionType as? ToolbarActionType == .didLoadToolbars
-        let layout = isLoadAction ? action.toolbarLayout : toolbarState.toolbarLayout
-        let tabTrayButtonStyle = isLoadAction ? action.tabTrayButtonStyle : toolbarState.tabTrayButtonStyle
-
-        if isEditing {
-            // cancel button when in edit mode
-            actions.append(cancelEditTextAction)
-        }
-
-        // In compact only cancel action should be shown
-        guard !isShowingNavigationToolbar else {
-            return actions
-        }
-
-        if !isShowingTopTabs, !isHomepage {
-            actions.append(newTabAction)
-        }
-
-        let numberOfTabs = action.numberOfTabs ?? toolbarState.numberOfTabs
-        let isShowMenuWarningAction = action.actionType as? ToolbarActionType == .showMenuWarningBadge
-        let showActionWarningBadge = action.showMenuWarningBadge ?? toolbarState.showMenuWarningBadge
-        let showWarningBadge = isShowMenuWarningAction ? showActionWarningBadge : toolbarState.showMenuWarningBadge
-        let menuIcon = StandardImageIdentifiers.Large.moreHorizontalRound
-
-        let isTabScreenshotAction = action.actionType as? ToolbarActionType == .didSetTabScreenshot
-        let previousTabScreenshot = isTabScreenshotAction ? action.previousTabScreenshot : toolbarState.previousTabScreenshot
-        let nextTabScreenshot = isTabScreenshotAction ? action.nextTabScreenshot : toolbarState.nextTabScreenshot
-
-        let iconName: String? = switch tabTrayButtonStyle {
-        case .number, .none: StandardImageIdentifiers.Large.tab
-        case .screenshot: nil
-        }
-
-        switch layout {
-        case .version1, .none:
-            actions.append(
-                contentsOf: [
-                    menuAction(iconName: menuIcon, showWarningBadge: showWarningBadge),
-                    tabsAction(
-                        iconName: iconName,
-                        numberOfTabs: numberOfTabs,
-                        isPrivateMode: toolbarState.isPrivateMode,
-                        isNovaDesignEnabled: addressBarState.isNovaDesignEnabled,
-                        previousTabScreenshot: previousTabScreenshot,
-                        nextTabScreenshot: nextTabScreenshot
-                    )
-                ]
-            )
-        case .version2:
-            actions.append(
-                contentsOf: [
-                    tabsAction(
-                        iconName: iconName,
-                        numberOfTabs: numberOfTabs,
-                        isPrivateMode: toolbarState.isPrivateMode,
-                        isNovaDesignEnabled: addressBarState.isNovaDesignEnabled,
-                        previousTabScreenshot: previousTabScreenshot,
-                        nextTabScreenshot: nextTabScreenshot
-                    ),
-                    menuAction(iconName: menuIcon, showWarningBadge: showWarningBadge)
-                ]
-            )
-        }
-
-        return actions
-    }
-
     private static func editingAccessoryAction(isGoogleLensEnabled: Bool) -> ToolbarActionConfiguration? {
         guard isGoogleLensEnabled else { return nil }
 
         return googleLensAction
-    }
-
-    /// Whether the address bar should render with the alternative "in-content" location color —
-    /// true when the toolbar is top-positioned, top tabs aren't shown, and the nav toolbar is
-    /// visible. Reads `ToolbarState` by default, but `traitCollectionDidChange`/`toolbarPositionChanged`
-    /// carry a fresher value for these fields than what's already committed to `ToolbarState`
-    /// (read mid-dispatch, before `ToolbarState`'s own reducer commits), so those two callers pass
-    /// the action's value instead. Shared across the leading and trailing page action handlers.
-    /// Always false on Nova.
-    @MainActor
-    private static func shouldShowAlternativeLocationColor(
-        windowUUID: WindowUUID,
-        isNovaDesignEnabled: Bool,
-        toolbarPosition: AddressToolbarPosition? = nil,
-        isShowingTopTabs: Bool? = nil,
-        isShowingNavigationToolbar: Bool? = nil
-    ) -> Bool {
-        guard !isNovaDesignEnabled,
-              let toolbarState = store.state.componentState(ToolbarState.self, for: .toolbar, window: windowUUID)
-        else { return false }
-
-        return (toolbarPosition ?? toolbarState.toolbarPosition) == .top
-            && !(isShowingTopTabs ?? toolbarState.isShowingTopTabs)
-            && (isShowingNavigationToolbar ?? toolbarState.isShowingNavigationToolbar)
-    }
-
-    // MARK: - Helper
-    private static func tabsAction(
-        iconName: String?,
-        numberOfTabs: Int = 1,
-        isPrivateMode: Bool = false,
-        isNovaDesignEnabled: Bool = false,
-        previousTabScreenshot: UIImage?,
-        nextTabScreenshot: UIImage?)
-    -> ToolbarActionConfiguration {
-        let largeContentTitle = numberOfTabs > 99 ?
-            .Toolbars.TabsButtonOverflowLargeContentTitle :
-            String(format: .Toolbars.TabsButtonLargeContentTitle, NSNumber(value: numberOfTabs))
-
-        let isNovaPrivate = isPrivateMode && isNovaDesignEnabled
-        let badgeImageName = isNovaPrivate
-            ? StandardImageIdentifiers.Medium.privateModeCircleFillStrokeMulticolor
-            : StandardImageIdentifiers.Medium.privateModeCircleFillPurple
-
-        return ToolbarActionConfiguration(
-            actionType: .tabs,
-            iconName: iconName,
-            badgeImageName: isPrivateMode ? badgeImageName : nil,
-            maskImageName: (isPrivateMode && iconName != nil) ? ImageIdentifiers.badgeMask : nil,
-            numberOfTabs: numberOfTabs,
-            isEnabled: true,
-            largeContentTitle: largeContentTitle,
-            previousTabScreenshot: previousTabScreenshot,
-            nextTabScreenshot: nextTabScreenshot,
-            a11yLabel: .Toolbars.TabsButtonAccessibilityLabel,
-            a11yId: AccessibilityIdentifiers.Toolbar.tabsButton)
-    }
-
-    private static func menuAction(iconName: String, showWarningBadge: Bool = false) -> ToolbarActionConfiguration {
-        return ToolbarActionConfiguration(
-            actionType: .menu,
-            iconName: iconName,
-            badgeImageName: showWarningBadge ? StandardImageIdentifiers.Large.warningFill : nil,
-            maskImageName: showWarningBadge ? ImageIdentifiers.menuWarningMask : nil,
-            isEnabled: true,
-            a11yLabel: .LegacyAppMenu.Toolbar.MenuButtonAccessibilityLabel,
-            a11yId: AccessibilityIdentifiers.Toolbar.settingsMenuButton)
     }
 }

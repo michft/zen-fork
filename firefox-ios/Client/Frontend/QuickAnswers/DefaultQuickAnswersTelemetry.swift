@@ -5,7 +5,13 @@
 import Glean
 import QuickAnswersKit
 
-final class DefaultQuickAnswersTelemetry: QuickAnswersTelemetry {
+protocol QuickAnswersReturnPillTelemetry {
+    func returnPillShown()
+    func returnPillTapped(isMinimized: Bool)
+    func returnPillDismissed(reason: QuickAnswersReturnPillDismissReason)
+}
+
+final class DefaultQuickAnswersTelemetry: QuickAnswersTelemetry, QuickAnswersReturnPillTelemetry {
     private let gleanWrapper: GleanWrapper
     private var resultsTimerId: GleanTimerId?
 
@@ -13,37 +19,53 @@ final class DefaultQuickAnswersTelemetry: QuickAnswersTelemetry {
         self.gleanWrapper = gleanWrapper
     }
 
-    func quickAnswersRequested() {
-        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.requested)
+    func quickAnswersRequested(model: QuickAnswersKit.QuickAnswersModel) {
+        let extras = GleanMetrics.AiQuickAnswers.RequestedExtra(model: model.rawValue)
+        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.requested, extras: extras)
     }
 
-    func recordingStarted() {
-        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.recordingStarted)
+    func recordingStarted(isFollowUp: Bool) {
+        let extras = GleanMetrics.AiQuickAnswers.RecordingStartedExtra(isFollowUp: isFollowUp)
+        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.recordingStarted, extras: extras)
     }
 
-    func recordingCompleted(outcome: Bool, errorType: String?) {
+    func recordingCompleted(outcome: Bool, errorType: String?, isFollowUp: Bool) {
         let extras = GleanMetrics.AiQuickAnswers.RecordingCompletedExtra(
             errorType: errorType,
+            isFollowUp: isFollowUp,
             outcome: outcome
         )
         gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.recordingCompleted, extras: extras)
     }
 
-    func resultsStarted() {
+    func resultsStarted(isFollowUp: Bool) {
         resultsTimerId = gleanWrapper.startTiming(for: GleanMetrics.AiQuickAnswers.resultsTime)
-        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.resultsStarted)
+        let extras = GleanMetrics.AiQuickAnswers.ResultsStartedExtra(isFollowUp: isFollowUp)
+        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.resultsStarted, extras: extras)
     }
 
-    func resultsCompleted(outcome: Bool, errorType: String?) {
+    func resultsCompleted(
+        outcome: Bool,
+        errorType: String?,
+        model: QuickAnswersKit.QuickAnswersModel,
+        isFollowUp: Bool
+    ) {
         if let resultsTimerId {
             gleanWrapper.stopAndAccumulateTiming(for: GleanMetrics.AiQuickAnswers.resultsTime, timerId: resultsTimerId)
             self.resultsTimerId = nil
         }
         let extras = GleanMetrics.AiQuickAnswers.ResultsCompletedExtra(
             errorType: errorType,
+            isFollowUp: isFollowUp,
+            model: model.rawValue,
             outcome: outcome
         )
         gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.resultsCompleted, extras: extras)
+    }
+
+    func permissionDenied(permission: QuickAnswersPermission) {
+        let extras = GleanMetrics.AiQuickAnswers.PermissionDeniedExtra(permission: permission.rawValue)
+        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.permissionDenied, extras: extras)
     }
 
     func citationTapped() {
@@ -61,5 +83,19 @@ final class DefaultQuickAnswersTelemetry: QuickAnswersTelemetry {
     func consentShown(agreed: Bool) {
         let extras = GleanMetrics.AiQuickAnswers.ConsentShownExtra(agreed: agreed)
         gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.consentShown, extras: extras)
+    }
+
+    func returnPillShown() {
+        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.returnPillShown)
+    }
+
+    func returnPillTapped(isMinimized: Bool) {
+        let extras = GleanMetrics.AiQuickAnswers.ReturnPillTappedExtra(isMinimized: isMinimized)
+        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.returnPillTapped, extras: extras)
+    }
+
+    func returnPillDismissed(reason: QuickAnswersReturnPillDismissReason) {
+        let extras = GleanMetrics.AiQuickAnswers.ReturnPillDismissedExtra(reason: reason.rawValue)
+        gleanWrapper.recordEvent(for: GleanMetrics.AiQuickAnswers.returnPillDismissed, extras: extras)
     }
 }

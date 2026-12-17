@@ -71,6 +71,18 @@ final class ReadingListScreen {
         removeButton.tap(force: true)
     }
 
+    func tapOpenInNewTabOption() {
+        selectContextMenuOption(sel.OPEN_IN_NEW_TAB_OPTION)
+    }
+
+    func tapRemoveOption() {
+        selectContextMenuOption(sel.REMOVE_OPTION)
+    }
+
+    func tapShareOption() {
+        selectContextMenuOption(sel.SHARE_OPTION)
+    }
+
     // WAITS
     func waitForSavedBook() {
         let bookElement = getSavedBookElement()
@@ -80,8 +92,8 @@ final class ReadingListScreen {
     func waitForReadingListsPanel() {
         BaseTestCase().waitForElementsToExist(
             [sel.EMPTY_READING_LIST_1.element(in: app),
-            sel.EMPTY_READING_LIST_2.element(in: app),
-            sel.EMPTY_READING_LIST_3.element(in: app)]
+             sel.EMPTY_READING_LIST_2.element(in: app),
+             sel.EMPTY_READING_LIST_3.element(in: app)]
         )
     }
     func waitForArticle(_ title: String) {
@@ -117,6 +129,10 @@ final class ReadingListScreen {
         BaseTestCase().mozWaitForElementToExist(readerViewButton)
     }
 
+    func assertReaderButtonDoesNotExist() {
+        BaseTestCase().mozWaitForElementToNotExist(readerViewButton)
+    }
+
     func assertReaderButtonIsSelected() {
         XCTAssertTrue(readerViewButton.isSelected)
     }
@@ -130,5 +146,11 @@ final class ReadingListScreen {
             sel.MARK_AS_UNREAD_BUTTON.element(in: app),
             sel.REMOVE_BUTTON.element(in: app)
         ])
+    }
+
+    private func selectContextMenuOption(_ selector: Selector) {
+        let button = selector.element(in: app)
+        button.waitAndTap()
+        BaseTestCase().mozWaitForElementToNotExist(button)
     }
 }

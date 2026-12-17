@@ -7,8 +7,7 @@ import Redux
 import ToolbarKit
 
 /// Builds the address bar's leading page actions (share + translate icon), shown on real
-/// websites, not the homepage, and not while editing. Every input is already resolved by
-/// `AddressBarState`, so there's nothing here to persist across dispatches.
+/// websites, not the homepage, and not while editing.
 enum LeadingPageActionsBuilder {
     @MainActor
     static func getActions(translationConfiguration: TranslationConfiguration?,
@@ -91,7 +90,6 @@ enum LeadingPageActionsBuilder {
             isSelected: isActiveState,
             hasCustomColor: !hasAlternativeLocationColor,
             hasHighlightedColor: false,
-            contextualHintType: ContextualHintType.translation.rawValue,
             a11yLabel: state.buttonA11yLabel,
             a11yId: state.buttonA11yIdentifier,
             cacheId: AccessibilityIdentifiers.Toolbar.translateButton

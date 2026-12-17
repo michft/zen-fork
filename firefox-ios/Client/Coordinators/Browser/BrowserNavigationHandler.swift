@@ -134,6 +134,27 @@ protocol BrowserNavigationHandler: AnyObject, QRCodeNavigationHandler {
     @MainActor
     func showGoogleLensCamera()
 
+    /// Shows the alert for a VPN failure over whatever is currently presented in this window.
+    @MainActor
+    func showVPNFailureAlert()
+
+    /// Shows the alert for reaching the monthly VPN data limit in this window.
+    @MainActor
+    func showVPNDataLimitAlert(dataLimitBytes: Int64)
+
+    @MainActor
+    func showVPNLocationUnavailableAlert()
+
+    @MainActor
+    func showVPNConnectionFailedAlert()
+
+    /// Shows the alert for a failed VPN reconnect at launch. Browsing stays blocked until an option is picked.
+    @MainActor
+    func showVPNLaunchReconnectFailedAlert()
+
+    @MainActor
+    func presentVPNSettings()
+
     @MainActor
     func searchGoogleLens(with image: UIImage,
                           source: GoogleLensTelemetry.Source,
@@ -141,6 +162,9 @@ protocol BrowserNavigationHandler: AnyObject, QRCodeNavigationHandler {
 
     @MainActor
     func showQuickAnswers(transitionType: QuickAnswersTransitionType)
+
+    @MainActor
+    func showFoxDash()
 
     @MainActor
     func showPrivacyNoticeLink(url: URL)

@@ -18,7 +18,7 @@ class FxAWebViewModelTests: XCTestCase {
         try await super.setUp()
         deeplinkParams = FxALaunchParams(entrypoint: .browserMenu, query: ["test_key": "test_value"])
         viewModel = FxAWebViewModel(pageType: .settingsPage,
-                                    profile: MockProfile(),
+                                    profile: makeProfile(),
                                     deepLinkParams: deeplinkParams,
                                     telemetry: FxAWebViewTelemetry(telemetryWrapper: MockTelemetryWrapper()))
     }
@@ -105,6 +105,7 @@ class FxAWebViewModelTests: XCTestCase {
     func testCreateURLForPDFWithValidSuccessResult() {
         let result: Result<Any?, Error> = .success(MockFxAWebViewModel().validPDFDataURL)
         if let outputURL = viewModel.createURLForPDF(result: result) {
+            defer { try? FileManager.default.removeItem(at: outputURL) }
             XCTAssertNotNil(outputURL, "Should return a valid URL.")
             XCTAssertTrue(FileManager.default.fileExists(atPath: outputURL.path), "PDF File should exist.")
         }
@@ -178,6 +179,37 @@ class FxAWebViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.messageID(from: nil))
     }
 
+    func testPairingV2RequestMarksModalAndPreservesPairingParameters() throws {
+        for query in ["", "?utm_source=desktop", "?embed=other&embed=customtab&utm_source=desktop"] {
+            let url = try XCTUnwrap(URL(string:
+                "https://accounts.firefox.com/pair\(query)#channel_id=channel&channel_key=key%2Bvalue&v=2"
+            ))
+            let subject = FxAWebViewModel(pageType: .pairingV2(url: url),
+                                          profile: makeProfile(),
+                                          deepLinkParams: deeplinkParams)
+
+            let requestURL = try XCTUnwrap(subject.makeRequest(url).url)
+            let components = try XCTUnwrap(URLComponents(url: requestURL, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(components.queryItems?.filter { $0.name == "embed" },
+                           [URLQueryItem(name: "embed", value: "customtab")])
+            XCTAssertEqual(components.percentEncodedFragment, "channel_id=channel&channel_key=key%2Bvalue&v=2")
+            if !query.isEmpty {
+                XCTAssertTrue(components.queryItems?.contains(URLQueryItem(name: "utm_source", value: "desktop")) == true)
+            }
+        }
+    }
+
+    func testOtherPageRequestsDoNotAddModalMarker() throws {
+        let url = try XCTUnwrap(URL(string: "https://accounts.firefox.com/pair#channel_id=channel&channel_key=key"))
+        for pageType in [FxAPageType.qrCode(url: url), .emailLoginFlow, .settingsPage] {
+            let subject = FxAWebViewModel(pageType: pageType,
+                                          profile: makeProfile(),
+                                          deepLinkParams: deeplinkParams)
+
+            XCTAssertEqual(subject.makeRequest(url).url, url)
+        }
+    }
+
     // MARK: - Pair OAuth page-type gate
 
     func testOnlyThePairingV2PageMayStartAPairOAuthFlow() {
@@ -198,6 +230,36 @@ class FxAWebViewModelTests: XCTestCase {
     func testEmailAndSettingsPagesMayNotStartAPairOAuthFlow() {
         XCTAssertFalse(FxAPageType.emailLoginFlow.allowsPairOAuthStart)
         XCTAssertFalse(FxAPageType.settingsPage.allowsPairOAuthStart)
+    }
+
+    // MARK: - OAuth login dismissal
+
+    /// The content server shows its pairing confirmation screen after `oauth_login`.
+    func testPairingPagesStayOpenAfterOAuthLogin() {
+        let url = URL(string: "https://accounts.firefox.com/pair")!
+
+        for pageType in [FxAPageType.qrCode(url: url), .pairingV2(url: url)] {
+            XCTAssertFalse(didDismissOnOAuthLogin(pageType: pageType, data: ["code": "code", "state": "state"]))
+            XCTAssertFalse(didDismissOnOAuthLogin(pageType: pageType, data: nil))
+        }
+    }
+
+    func testEmailAndSettingsPagesDismissOnOAuthLogin() {
+        for pageType in [FxAPageType.emailLoginFlow, .settingsPage] {
+            XCTAssertTrue(didDismissOnOAuthLogin(pageType: pageType, data: ["code": "code", "state": "state"]))
+            XCTAssertTrue(didDismissOnOAuthLogin(pageType: pageType, data: nil))
+        }
+    }
+
+    private func didDismissOnOAuthLogin(pageType: FxAPageType, data: Any?) -> Bool {
+        let viewModel = FxAWebViewModel(pageType: pageType,
+                                        profile: makeProfile(),
+                                        deepLinkParams: deeplinkParams,
+                                        telemetry: FxAWebViewTelemetry(telemetryWrapper: MockTelemetryWrapper()))
+        var dismissed = false
+        viewModel.onDismissController = { dismissed = true }
+        viewModel.handleRemote(command: "fxaccounts:oauth_login", id: nil, data: data, webView: WKWebView())
+        return dismissed
     }
 
     // MARK: - Pair OAuth reply
@@ -305,6 +367,34 @@ class FxAWebViewModelTests: XCTestCase {
         XCTAssertEqual(controller.userScripts.count, 1)
         XCTAssertEqual(controller.userScripts.first?.injectionTime, .atDocumentStart)
         XCTAssertTrue(controller.userScripts.first?.isForMainFrameOnly == true)
+    }
+
+    func testAuthenticationStatusIncludesSignedInUserWhenProvided() throws {
+        let response = try authenticationStatusResponse(
+            signedInUserJSON: "{\"email\":\"a@example.com\",\"uid\":\"abc\",\"verified\":true}"
+        )
+
+        let signedInUser = try XCTUnwrap(response["signedInUser"] as? [String: Any])
+        XCTAssertEqual(signedInUser["email"] as? String, "a@example.com")
+        XCTAssertEqual(signedInUser["uid"] as? String, "abc")
+        XCTAssertNotNil(response["capabilities"])
+    }
+
+    func testAuthenticationStatusOmitsSignedInUserWhenSignedOut() throws {
+        XCTAssertNil(try authenticationStatusResponse(signedInUserJSON: nil)["signedInUser"])
+    }
+
+    func testAuthenticationStatusOmitsUnparseableSignedInUser() throws {
+        XCTAssertNil(try authenticationStatusResponse(signedInUserJSON: "not json")["signedInUser"])
+    }
+
+    private func authenticationStatusResponse(signedInUserJSON: String?) throws -> [String: Any] {
+        let json = try XCTUnwrap(FxAAuthenticationStatusResponse.json(
+            localeProvider: MockLocaleProvider(regionCode: "US"),
+            signedInUserJSON: signedInUserJSON
+        ))
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
     private func authenticationStatusCapabilities(

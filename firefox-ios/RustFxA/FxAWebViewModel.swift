@@ -27,6 +27,15 @@ enum FxAPageType: Equatable {
         if case .pairingV2 = self { return true }
         return false
     }
+
+    /// Whether the page closes on `oauth_login`. Pairing pages stay open to show the content
+    /// server's confirmation screen, which it renders after sending `oauth_login`.
+    var dismissesOnOAuthLogin: Bool {
+        switch self {
+        case .qrCode, .pairingV2: return false
+        case .emailLoginFlow, .settingsPage: return true
+        }
+    }
 }
 
 /// The two shapes a `fxaccounts:pair_oauth_start` reply can take.
@@ -47,8 +56,17 @@ enum PairOAuthReply: Equatable {
 enum FxAAuthenticationStatusResponse {
     private static let pairingVersion = 2
 
-    static func json(localeProvider: LocaleProvider = SystemLocaleProvider()) -> String? {
-        let response = ["capabilities": authenticationStatusCapabilities(localeProvider: localeProvider)]
+    /// - Parameter signedInUserJSON: the `signedInUser` object as JSON. Left out of the reply when
+    ///   nil or unparseable, which the content server reads as signed out.
+    static func json(localeProvider: LocaleProvider = SystemLocaleProvider(),
+                     signedInUserJSON: String? = nil) -> String? {
+        var response: [String: Any] = [
+            "capabilities": authenticationStatusCapabilities(localeProvider: localeProvider)
+        ]
+        if let data = signedInUserJSON?.data(using: .utf8),
+           let signedInUser = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            response["signedInUser"] = signedInUser
+        }
         return FxAWebViewModel.webChannelJSONString(from: response)
     }
 
@@ -219,13 +237,21 @@ class FxAWebViewModel {
         }
     }
 
-    private func makeRequest(_ url: URL) -> URLRequest {
+    func makeRequest(_ url: URL) -> URLRequest {
         let args = deepLinkParams.query.filter { $0.key.starts(with: "utm_") }.map {
             return URLQueryItem(name: $0.key, value: $0.value)
         }
 
         var comp = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        comp?.queryItems?.append(contentsOf: args)
+        var queryItems = comp?.queryItems ?? []
+        if case .pairingV2 = pageType {
+            queryItems.removeAll { $0.name == "embed" }
+            queryItems.append(URLQueryItem(name: "embed", value: "customtab"))
+        }
+        queryItems.append(contentsOf: args)
+        if !queryItems.isEmpty {
+            comp?.queryItems = queryItems
+        }
         if let url = comp?.url {
             return URLRequest(url: url)
         }
@@ -319,7 +345,7 @@ extension FxAWebViewModel {
     }
 
     // Handle a message coming from the content server.
-    private func handleRemote(command rawValue: String, id: Int?, data: Any?, webView: WKWebView) {
+    func handleRemote(command rawValue: String, id: Int?, data: Any?, webView: WKWebView) {
         logger.log("webchannel message: \(rawValue)", level: .info, category: .sync)
         let command = RemoteCommand(rawValue: rawValue) ?? .unknown
         switch command {
@@ -340,7 +366,7 @@ extension FxAWebViewModel {
         case .oauthLogin:
             if let data = data {
                 onLoginComplete(data: data, webView: webView)
-            } else {
+            } else if pageType.dismissesOnOAuthLogin {
                 onDismissController?()
             }
         case .changePassword:
@@ -444,7 +470,11 @@ extension FxAWebViewModel {
                 }
                 """
         case .emailLoginFlow, .qrCode, .pairingV2:
-            guard let status = FxAAuthenticationStatusResponse.json(localeProvider: localeProvider) else {
+            // A signed in user can reach the pairing v2 deep link, and the content server needs
+            // to know so it can refuse to silently replace the account.
+            let signedInUserJSON = pageType.allowsPairOAuthStart ? fxa.getSignedInUserForWebChannel() : nil
+            guard let status = FxAAuthenticationStatusResponse.json(localeProvider: localeProvider,
+                                                                    signedInUserJSON: signedInUserJSON) else {
                 logger.log("Failed to serialize the \(cmd) reply", level: .warning, category: .sync)
                 return
             }
@@ -529,7 +559,9 @@ extension FxAWebViewModel {
         }
         // Record login or registration completed telemetry
         fxAWebViewTelemetry.recordTelemetry(for: .completed)
-        onDismissController?()
+        if pageType.dismissesOnOAuthLogin {
+            onDismissController?()
+        }
     }
 
     private func onPasswordChange(data: Any, webView: WKWebView) {

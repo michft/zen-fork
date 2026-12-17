@@ -309,6 +309,20 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "WebDataTransferTests"
+               BuildableName = "WebDataTransferTests"
+               BlueprintName = "WebDataTransferTests"
+               ReferencedContainer = "container:../BrowserKit">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "E6F9650B1B2F1CF20034B023"
                BuildableName = "SharedTests.xctest"
                BlueprintName = "SharedTests"
@@ -360,7 +374,7 @@
       </BuildActionEntries>
    </BuildAction>
    <TestAction
-      buildConfiguration = "Fennec_Testing"
+      buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "NO"
@@ -495,6 +509,13 @@
             BlueprintIdentifier = "QuickAnswersKit"
             BuildableName = "QuickAnswersKit"
             BlueprintName = "QuickAnswersKit"
+            ReferencedContainer = "container:../BrowserKit">
+         </BuildableReference>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "WebDataTransfer"
+            BuildableName = "WebDataTransfer"
+            BlueprintName = "WebDataTransfer"
             ReferencedContainer = "container:../BrowserKit">
          </BuildableReference>
          <BuildableReference
@@ -654,9 +675,6 @@
                </Test>
                <Test
                   Identifier = "ToolbarTests/testShowToolbarWhenScrollingDefaultOption()">
-               </Test>
-               <Test
-                  Identifier = "TopTabsTest/testCloseTabFromPageOptionsMenu()">
                </Test>
             </SkippedTests>
          </TestableReference>
@@ -824,6 +842,16 @@
                BlueprintIdentifier = "QuickAnswersKitTests"
                BuildableName = "QuickAnswersKitTests"
                BlueprintName = "QuickAnswersKitTests"
+               ReferencedContainer = "container:../BrowserKit">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "WebDataTransferTests"
+               BuildableName = "WebDataTransferTests"
+               BlueprintName = "WebDataTransferTests"
                ReferencedContainer = "container:../BrowserKit">
             </BuildableReference>
          </TestableReference>

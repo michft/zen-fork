@@ -162,19 +162,6 @@ final class OnboardingScreen {
         }
     }
 
-    func assertContinueButtonIsOnTheBottom() {
-        if flowType.isModernFlow {
-            // Get the last description text and make sure the button is below that
-            let lastDescriptionBlock = sel.LAST_TOS_DESCRIPTION_TEXT.element(in: app)
-            XCTAssertTrue(tosContinueButton.isBelow(element: lastDescriptionBlock),
-                          "Continue button is not displayed at the bottom of The ToS card")
-        } else {
-            let manageButton = sel.MANAGE_TEXT_BUTTON.element(in: app)
-            XCTAssertTrue(tosContinueButton.isBelow(element: manageButton),
-                          "Continue button is not displayed at the bottom of The ToS card")
-        }
-    }
-
     func assertTextsOnCurrentScreen(expectedTitle: String,
                                     expectedDescription: String,
                                     expectedPrimary: String,
@@ -342,6 +329,49 @@ final class OnboardingScreen {
         XCTAssertTrue(desc.exists)
         XCTAssertEqual(primaryButton.exists, primaryExists)
         XCTAssertEqual(secondaryButton.exists, secondaryExists)
+    }
+
+    /// Asserts the current modern card renders its illustration. The image is hidden from accessibility,
+    /// so this samples the screenshot area between the title and description for non-background pixels.
+    func assertCurrentCardShowsImage() {
+        let title = sel.titleLabel(rootId: rootA11yId).element(in: app)
+        let desc = sel.descriptionLabel(rootId: rootA11yId).element(in: app)
+        BaseTestCase().waitForElementsToExist([title, desc])
+
+        let area = CGRect(
+            x: desc.frame.minX,
+            y: title.frame.maxY,
+            width: desc.frame.width,
+            height: desc.frame.minY - title.frame.maxY
+        )
+        app.assertImageRendered(in: area, name: "Card \(rootA11yId)")
+    }
+
+    /// Asserts the modern ToS card renders its illustration, sampling the band just above its title.
+    func assertTermsOfServiceShowsImage() {
+        let tosRoot = AccessibilityIdentifiers.TermsOfService.root
+        let title = app.staticTexts["\(tosRoot)TitleLabel"]
+        let desc = app.staticTexts["\(tosRoot)DescriptionLabel"]
+        BaseTestCase().waitForElementsToExist([title, desc], timeout: TIMEOUT_LONG)
+
+        // The image sits 24pt above the title and is at least 70pt tall in every variant.
+        let area = CGRect(x: desc.frame.minX, y: title.frame.minY - 94, width: desc.frame.width, height: 70)
+        app.assertImageRendered(in: area, name: "Terms of Service card")
+    }
+
+    /// Asserts every option button on the current multiple choice card (address bar, theme) renders its
+    /// illustration, sampling the top of each button where the 150pt image is laid out.
+    func assertCurrentCardOptionsShowImages() {
+        let options = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "\(rootA11yId)SegmentedButton.")
+        )
+        BaseTestCase().mozWaitForElementToExist(options.firstMatch)
+        XCTAssertGreaterThanOrEqual(options.count, 2, "Card \(rootA11yId) should show at least two options")
+
+        for option in options.allElementsBoundByIndex {
+            let area = CGRect(x: option.frame.minX, y: option.frame.minY, width: option.frame.width, height: 150)
+            app.assertImageRendered(in: area, name: "Option \(option.identifier)")
+        }
     }
 
     /// Taps the primary button in the onboarding flow to navigate to the next screen (excluding ToS). Only call this

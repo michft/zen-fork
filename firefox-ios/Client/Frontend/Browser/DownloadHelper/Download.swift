@@ -98,7 +98,7 @@ class Download: NSObject {
 }
 
 // FIXME: FXIOS-14051 Class is not thread safe and Sendable
-class HTTPDownload: Download, URLSessionTaskDelegate, URLSessionDownloadDelegate, @unchecked Sendable {
+final class HTTPDownload: Download, URLSessionTaskDelegate, URLSessionDownloadDelegate, @unchecked Sendable {
     let preflightResponse: URLResponse
     let request: URLRequest
 
@@ -153,9 +153,6 @@ class HTTPDownload: Download, URLSessionTaskDelegate, URLSessionDownloadDelegate
         } else {
             self.hasContentEncoding = false
         }
-
-        self.session = URLSession(configuration: .ephemeralMPTCP, delegate: self, delegateQueue: .main)
-        self.task = session?.downloadTask(with: self.request)
     }
 
     override func cancel() {
@@ -170,16 +167,31 @@ class HTTPDownload: Download, URLSessionTaskDelegate, URLSessionDownloadDelegate
 
     override func resume() {
         cookieStore.getAllCookies { [self] cookies in
+            // A paused download gets a fresh session so it picks up the current VPN proxy stack.
+            if self.resumeData != nil {
+                session?.finishTasksAndInvalidate()
+                session = nil
+            }
+            // Create the session lazily: URLSession strongly retains its delegate until
+            // invalidated, so creating it in init would leak the download when it is never
+            // started (e.g. the user cancels the download prompt).
+            if session == nil {
+                session = URLSession(configuration: .ephemeralMPTCP.withVPNProxy(), delegate: self, delegateQueue: .main)
+            }
             cookies.forEach { cookie in
                 session?.configuration.httpCookieStorage?.setCookie(cookie)
             }
 
             guard let resumeData = self.resumeData else {
+                if task == nil {
+                    task = session?.downloadTask(with: self.request)
+                }
                 self.task?.resume()
                 return
             }
 
             self.task = session?.downloadTask(withResumeData: resumeData)
+            self.resumeData = nil
             self.task?.resume()
         }
     }
@@ -194,6 +206,11 @@ class HTTPDownload: Download, URLSessionTaskDelegate, URLSessionDownloadDelegate
             resumeData != nil {
             return
         }
+        // The download is in a terminal state. The session must be invalidated
+        // because URLSession strongly retains its delegate (self) until then,
+        // which would otherwise leak self (HTTPDownload).
+        // https://developer.apple.com/documentation/foundation/urlsession#Using-a-session-delegate
+        session.finishTasksAndInvalidate()
         ensureMainThread {
             self.delegate?.download(self, didCompleteWithError: error)
         }

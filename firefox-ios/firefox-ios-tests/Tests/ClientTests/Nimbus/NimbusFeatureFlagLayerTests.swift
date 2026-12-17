@@ -143,3 +143,99 @@
 //        return features
 //    }
 // }
+
+import Shared
+import XCTest
+
+@testable import Client
+
+final class PersonalTeamNimbusFeatureFlagTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+    }
+
+    override func tearDown() {
+        FxNimbus.shared.features.browserDataTransferFeature.with { variables in
+            BrowserDataTransferFeature(variables)
+        }
+        FxNimbus.shared.features.vpnFeature.with { variables in
+            VpnFeature(variables)
+        }
+        super.tearDown()
+    }
+
+    func testPersonalTeamBuild_disablesBrowserDataTransferAndVPNFeatures() {
+        FxNimbus.shared.features.browserDataTransferFeature.with { _ in
+            BrowserDataTransferFeature(exportEnabled: true, importEnabled: true)
+        }
+        FxNimbus.shared.features.vpnFeature.with { _ in
+            VpnFeature(
+                enabled: true,
+                leakGuardToast: true,
+                onboardingSheet: true,
+                reconnectAtLaunch: true,
+                statusPill: true
+            )
+        }
+
+        let gatedFeatures: [FeatureFlagID] = [
+            .browserDataExport,
+            .browserDataImport,
+            .vpnFeature,
+            .vpnLeakGuardToast,
+            .vpnOnboardingSheet,
+            .vpnReconnectAtLaunch,
+            .vpnStatusPill
+        ]
+        let prefs = MockProfilePrefs()
+        let personalTeamLayer = NimbusFeatureFlagLayer(isPersonalTeamBuild: true)
+        let standardLayer = NimbusFeatureFlagLayer(isPersonalTeamBuild: false)
+
+        for feature in gatedFeatures {
+            XCTAssertFalse(personalTeamLayer.checkNimbusConfigFor(feature, with: prefs))
+            XCTAssertTrue(standardLayer.checkNimbusConfigFor(feature, with: prefs))
+        }
+    }
+
+    func testPersonalTeamBuild_ignoresSavedDebugOverrides() throws {
+        FxNimbus.shared.features.browserDataTransferFeature.with { _ in
+            BrowserDataTransferFeature(exportEnabled: false, importEnabled: false)
+        }
+        FxNimbus.shared.features.vpnFeature.with { _ in
+            VpnFeature(
+                enabled: false,
+                leakGuardToast: false,
+                onboardingSheet: false,
+                reconnectAtLaunch: false,
+                statusPill: false
+            )
+        }
+
+        let gatedFeatures: [FeatureFlagID] = [
+            .browserDataExport,
+            .browserDataImport,
+            .vpnFeature,
+            .vpnLeakGuardToast,
+            .vpnOnboardingSheet,
+            .vpnReconnectAtLaunch,
+            .vpnStatusPill
+        ]
+        let prefs = MockProfilePrefs()
+        for feature in gatedFeatures {
+            let debugKey = try XCTUnwrap(feature.debugKey)
+            prefs.setBool(true, forKey: debugKey)
+        }
+
+        let personalTeamLayer = NimbusFeatureFlagLayer(isPersonalTeamBuild: true)
+        for feature in gatedFeatures {
+            XCTAssertFalse(personalTeamLayer.checkNimbusConfigFor(feature, with: prefs))
+        }
+
+        #if MOZ_CHANNEL_beta || MOZ_CHANNEL_developer
+        let standardLayer = NimbusFeatureFlagLayer(isPersonalTeamBuild: false)
+        for feature in gatedFeatures {
+            XCTAssertTrue(standardLayer.checkNimbusConfigFor(feature, with: prefs))
+        }
+        #endif
+    }
+}
