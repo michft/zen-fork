@@ -19,9 +19,16 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "patches/sqlite/sqlite-amalgamation-3540100.zip"
 SOURCE_SHA3_256 = "92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30"
+PATCH_DIRECTORY = ROOT / "patches/sqlite"
+PATCHES = ("CVE-2026-154739.patch", "CVE-2026-154740.patch")
 SOURCE_DIRECTORY = "sqlite-amalgamation-3540100"
 OLD_SOURCE_ID = b"2025-06-28 14:00:48 2af157d77fb1304a74176eaee7fbc7c7e932d946bf25325e9c26c91db19e3079"
-NEW_SOURCE_ID = b"2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+PRIOR_PATCHED_SOURCE_ID = b"2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+NEW_SOURCE_ID = b"2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76+fts5-20261217"
+PATCHED_SOURCE_HASHES = {
+    "sqlite3.c": "f8b50d57b908aa84ed93d5f1ede911ce66e52c4ec592261ccd1044bf66136474",
+    "sqlite3.h": "a2e02a8b563241ba6bad2d8f3a6b6addb41752a816e67d20fb7c86785e9c47de",
+}
 XCFRAMEWORK = Path(".build/SourcePackages/artifacts/mozillarustcomponents/MozillaRustComponents/"
                    "MozillaRustComponents.xcframework")
 WORKSPACE_STATE = Path(".build/SourcePackages/workspace-state.json")
@@ -96,8 +103,27 @@ def unpack_source(stage):
     with zipfile.ZipFile(SOURCE) as archive:
         for name in ("sqlite3.c", "sqlite3.h"):
             (stage / name).write_bytes(archive.read(f"{SOURCE_DIRECTORY}/{name}"))
-    if NEW_SOURCE_ID not in (stage / "sqlite3.h").read_bytes():
+    raw_c = (stage / "sqlite3.c").read_bytes()
+    raw_h = (stage / "sqlite3.h").read_bytes()
+    if raw_c.count(PRIOR_PATCHED_SOURCE_ID) != 2 or raw_h.count(PRIOR_PATCHED_SOURCE_ID) != 1:
         raise ValueError("SQLite source archive has an unexpected version")
+    if not shutil.which("patch"):
+        raise RuntimeError("Missing required tool: patch")
+    patch_dir = PATCH_DIRECTORY.resolve()
+    for name in PATCHES:
+        patch_path = patch_dir / name
+        if patch_path.is_symlink() or not patch_path.is_file() or not patch_path.resolve().is_relative_to(patch_dir):
+            raise ValueError(f"Unexpected SQLite patch path: {name}")
+        subprocess.run(
+            ["patch", "--batch", "--forward", "-p1", "-i", str(patch_path)],
+            cwd=stage, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+    for name, expected_hash in PATCHED_SOURCE_HASHES.items():
+        target = stage / name
+        updated = target.read_bytes().replace(PRIOR_PATCHED_SOURCE_ID, NEW_SOURCE_ID)
+        target.write_bytes(updated)
+        if hashlib.sha256(updated).hexdigest() != expected_hash:
+            raise ValueError("Patched SQLite source does not match the reviewed backports")
     return stage / "sqlite3.c"
 
 
@@ -185,6 +211,16 @@ def _is_patched_sqlite_member(payload):
     )
 
 
+def _is_superseded_sqlite_member(payload):
+    return (
+        payload.startswith(b"\xcf\xfa\xed\xfe")
+        and OLD_SOURCE_ID not in payload
+        and PRIOR_PATCHED_SOURCE_ID in payload
+        and NEW_SOURCE_ID not in payload
+        and options(payload) == PATCHED_OPTIONS
+    )
+
+
 def state(path, original, non_sqlite_digest=None):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() == original:
@@ -195,9 +231,30 @@ def state(path, original, non_sqlite_digest=None):
         actual_digest, sqlite_members = _non_sqlite_digest_and_sqlite_members(data)
     except (ValueError, UnicodeDecodeError, struct.error):
         return "unknown"
-    if actual_digest == non_sqlite_digest and all(_is_patched_sqlite_member(member) for member in sqlite_members):
-        return "patched"
+    if actual_digest == non_sqlite_digest:
+        if all(_is_patched_sqlite_member(member) for member in sqlite_members):
+            return "patched"
+        if all(_is_superseded_sqlite_member(member) for member in sqlite_members):
+            return "superseded"
     return "unknown"
+
+
+def _expected_rebuild_options(old_data):
+    is_original = (
+        OLD_SOURCE_ID in old_data
+        and PRIOR_PATCHED_SOURCE_ID not in old_data
+        and NEW_SOURCE_ID not in old_data
+    )
+    is_superseded = (
+        OLD_SOURCE_ID not in old_data
+        and PRIOR_PATCHED_SOURCE_ID in old_data
+        and NEW_SOURCE_ID not in old_data
+    )
+    if is_original:
+        return options(old_data) | ADDED_OPTIONS
+    if is_superseded:
+        return options(old_data)
+    raise ValueError("Unexpected SQLite source identifiers while rebuilding App Services")
 
 
 def rebuild_archive(archive, source, sdk, target, work):
@@ -213,9 +270,10 @@ def rebuild_archive(archive, source, sdk, target, work):
          f"-ffile-prefix-map={source.parent}=sqlite", "-target", target, *(f"-D{define}" for define in DEFINES), str(source), "-o", str(new / MEMBER))
     old_data = (old / MEMBER).read_bytes()
     new_data = (new / MEMBER).read_bytes()
-    if OLD_SOURCE_ID not in old_data or NEW_SOURCE_ID not in new_data:
+    expected_options = _expected_rebuild_options(old_data)
+    if NEW_SOURCE_ID not in new_data or OLD_SOURCE_ID in new_data:
         raise ValueError("Unexpected SQLite source identifiers while rebuilding App Services")
-    if options(new_data) != options(old_data) | ADDED_OPTIONS:
+    if options(new_data) != expected_options or options(new_data) != PATCHED_OPTIONS:
         raise ValueError("Rebuilt SQLite compile options differ from App Services")
     if not exports(old / MEMBER) <= exports(new / MEMBER):
         raise ValueError("Rebuilt SQLite does not export every App Services SQLite symbol")
@@ -340,7 +398,8 @@ def main(argv=None):
     except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"App Services SQLite preparation failed: {error}", file=sys.stderr)
         return 1
-    print("App Services SQLite 3.54.1 rebuilt." if changed else "App Services SQLite 3.54.1 already verified.")
+    print("App Services SQLite 3.54.1 (FTS5 backports) rebuilt." if changed
+          else "App Services SQLite 3.54.1 (FTS5 backports) already verified.")
     return 0
 
 

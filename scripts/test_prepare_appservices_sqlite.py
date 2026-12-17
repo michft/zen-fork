@@ -82,12 +82,13 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
     def contents(self):
         return {name: binary.read_bytes() for name, binary in self.binaries.items()}
 
-    def write_patched(self, extra_other=b"", option_set=None):
+    def write_patched(self, extra_other=b"", option_set=None, source_id=None):
         options = sorted(self.helper.PATCHED_OPTIONS if option_set is None else option_set)
         options_bytes = b"\x00" + "\x00".join(options).encode() + b"\x00"
+        marker = self.helper.NEW_SOURCE_ID if source_id is None else source_id
         for name, binary in self.binaries.items():
             other = b"other object " + name.encode() + extra_other
-            sqlite = b"\xcf\xfa\xed\xfe" + self.helper.NEW_SOURCE_ID + options_bytes
+            sqlite = b"\xcf\xfa\xed\xfe" + marker + options_bytes
             binary.write_bytes(make_ar([("other.o", other), (self.helper.MEMBER, sqlite)]))
 
     def test_patched_libraries_are_verified_without_tools(self):
@@ -140,7 +141,14 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
         with zipfile.ZipFile(self.helper.SOURCE) as archive:
             header = archive.read(f"{self.helper.SOURCE_DIRECTORY}/sqlite3.h")
         self.assertIn(b'#define SQLITE_VERSION        "3.54.1"', header)
-        self.assertIn(self.helper.NEW_SOURCE_ID, header)
+        self.assertIn(self.helper.PRIOR_PATCHED_SOURCE_ID, header)
+        stage = self.root / "unpacked"
+        stage.mkdir()
+        source = self.helper.unpack_source(stage)
+        for name, expected_hash in self.helper.PATCHED_SOURCE_HASHES.items():
+            self.assertEqual(self.helper.digest(stage / name), expected_hash)
+        self.assertEqual(source.read_bytes().count(self.helper.NEW_SOURCE_ID), 2)
+        self.assertEqual((stage / "sqlite3.h").read_bytes().count(self.helper.NEW_SOURCE_ID), 1)
 
     def test_compile_options_parse_adjacent_strings(self):
         data = b"\x00ENABLE_FTS5\x00MAX_SCHEMA=10000000\x00THREADSAFE=1\x00COMPILER=clang\x00"
@@ -251,6 +259,34 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.helper.apply(self.root)
 
+    def test_superseded_sqlite_libraries_rebuild_and_reject_tampered(self):
+        self.write_patched(source_id=self.helper.PRIOR_PATCHED_SOURCE_ID)
+        for name, (_, _, digest) in self.helper.SLICES.items():
+            actual_state = self.helper.state(self.binaries[name], digest, self.helper.NON_SQLITE_DIGESTS[name])
+            self.assertEqual(actual_state, "superseded")
+        with patch.object(self.helper, "unpack_source", return_value=self.root / "sqlite3.c") as unpack, \
+                patch.object(self.helper, "rebuild", side_effect=lambda binary, *_: binary) as rebuild:
+            self.assertTrue(self.helper.apply(self.root))
+        unpack.assert_called_once()
+        self.assertEqual(rebuild.call_count, len(self.binaries))
+
+        self.write_patched(extra_other=b"tampered", source_id=self.helper.PRIOR_PATCHED_SOURCE_ID)
+        before = self.contents()
+        with self.assertRaisesRegex(ValueError, "review the SQLite replacement"):
+            self.helper.apply(self.root)
+        self.assertEqual(self.contents(), before)
+
+    def test_tampered_sqlite_patch_is_rejected_without_edits(self):
+        patch_dir = self.root / "patches"
+        shutil.copytree(self.helper.PATCH_DIRECTORY, patch_dir, ignore=shutil.ignore_patterns("*.zip"))
+        patch_file = patch_dir / self.helper.PATCHES[0]
+        patch_file.write_text(patch_file.read_text().replace("FTS5_DATA_PADDING 20", "FTS5_DATA_PADDING 21"))
+        self.helper.PATCH_DIRECTORY = patch_dir
+        before = self.contents()
+        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+            self.helper.apply(self.root)
+        self.assertEqual(self.contents(), before)
+
 @unittest.skipUnless(os.environ.get("APPSERVICES_SQLITE_INTEGRATION") == "1" and shutil.which("xcrun"),
                      "set APPSERVICES_SQLITE_INTEGRATION=1 with Xcode installed")
 class AppServicesSQLiteIntegrationTests(unittest.TestCase):
@@ -260,25 +296,55 @@ class AppServicesSQLiteIntegrationTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def sqlite(self, source_directory, program, sanitize=True):
+    def sqlite(self, source_directory, program, *args, sanitize=True):
         executable = self.root / "sqlite-test"
         flags = [f"-D{define}" for define in self.helper.DEFINES]
         if sanitize:
             flags.append("-fsanitize=address")
         subprocess.run(["xcrun", "clang", "-g", "-O1", "-w", *flags, "-I", str(source_directory),
                         str(program), str(source_directory / "sqlite3.c"), "-o", str(executable)], check=True)
-        return subprocess.run([str(executable)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        return subprocess.run([str(executable), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def test_fts5_regressions_and_app_services_tables(self):
         source = self.root / "source"
         source.mkdir()
         self.helper.unpack_source(source)
+        n = 216
+        cols = ",".join(f"c{i}" for i in range(n))
+        rows = ",".join(f"({5 + i * (i + 1) // 2},'ab')" for i in range(n))
+        extra = ",".join(
+            f"CASE WHEN dr.i=2 AND vv.term='aa' THEN replace(hex(zeroblob(126)),'00','x ')"
+            f"||replace(hex(zeroblob({64 + (1 if i == n - 1 else 0)})),'00','aa ') END"
+            for i in range(1, n)
+        )
+        sql_154740 = (
+            f"CREATE VIRTUAL TABLE ft_p USING fts5({cols},pad,last,content='');"
+            f"INSERT INTO ft_p(rowid,c0) VALUES(3,'aa'),(4,'zz');"
+            f"INSERT INTO ft_p(rowid,last) VALUES {rows};"
+            f"INSERT INTO ft_p(rowid,c0) VALUES(1000000,replace(hex(zeroblob(270)),'00','ab '));"
+            f"CREATE VIRTUAL TABLE vv USING fts5vocab(ft_p,instance);"
+            f"CREATE TABLE dr(i INTEGER PRIMARY KEY,low TEXT);"
+            f"INSERT INTO dr VALUES(1,'zz'),(2,'a');"
+            f"BEGIN;"
+            f"INSERT INTO ft_p(rowid,ft_p,{cols}) "
+            f"SELECT CASE WHEN dr.i=1 THEN 2 ELSE 3 END,"
+            f" CASE WHEN dr.i=2 AND vv.term='a0' THEN 'delete' END,"
+            f" CASE WHEN dr.i=1 THEN 'a0 aa' WHEN vv.term='a0' THEN 'aa'"
+            f" ELSE 'aa '||replace(hex(zeroblob(125)),'00','x ')||'aa '||replace(hex(zeroblob(63)),'00','aa ') END,"
+            f" {extra} "
+            f"FROM dr CROSS JOIN vv WHERE vv.term>=dr.low LIMIT 3;"
+            f"COMMIT;"
+            f"SELECT count(*) FROM ft_p('a*');"
+        )
+        sql_file = self.root / "fts5_154740.sql"
+        sql_file.write_text(sql_154740)
         program = self.root / "fts5.c"
         program.write_text(r"""
 #include <stdio.h>
+#include <stdlib.h>
 #include "sqlite3.h"
 static int row(void *p, int n, char **v, char **c) { printf("%s\n", v[0] ? v[0] : "NULL"); return 0; }
-int main(void) {
+int main(int argc, char **argv) {
   sqlite3 *db;
   char *error = 0;
   sqlite3_open(":memory:", &db);
@@ -294,14 +360,46 @@ int main(void) {
     " (2, 'caf\xC3\xA9 menu', 'Caf\xC3\xA9'), (3, 'run-club', 'Clubs');"
     "DELETE FROM amp_fts WHERE rowid = 1;"
     "SELECT group_concat(rowid) FROM (SELECT rowid FROM amp_fts WHERE amp_fts MATCH 'run* OR cafe' ORDER BY rowid);"
-    "SELECT sqlite_version();", row, 0, &error);
+    "CREATE VIRTUAL TABLE ft_near USING fts5(body, tokenize=ascii);"
+    "INSERT INTO ft_near(ft_near, rank) VALUES('pgsz', 65536);"
+    "INSERT INTO ft_near(rowid, body) VALUES"
+    "  (1, replace(hex(zeroblob(16350)), '00', 'a ')"
+    "      || replace(hex(zeroblob(45)), '00', 'x ') || 'a '"
+    "      || replace(hex(zeroblob(94)), '00', 'x ') || 'a '"
+    "      || replace(hex(zeroblob(94)), '00', 'x ') || 'a '"
+    "      || replace(hex(zeroblob(49171)), '00', 'a ')),"
+    "  (9223372036854775807, 'a ' || printf('%.62c','c')"
+    "      || CAST(x'81' AS TEXT) || printf('%.64c','e'));"
+    "SELECT rowid FROM ft_near('NEAR(aa aa, 2147483600)') LIMIT 1;"
+    "INSERT INTO ft_near(ft_near) VALUES('integrity-check');"
+    "SELECT sqlite_version();"
+    "SELECT sqlite_source_id();", row, 0, &error);
   if (rc != SQLITE_OK) { fprintf(stderr, "%s\n", error); return 1; }
+  sqlite3_close(db);
+
+  FILE *f = fopen(argv[1], "rb");
+  if (!f) { fprintf(stderr, "missing sql file\n"); return 1; }
+  fseek(f, 0, SEEK_END);
+  long sz = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  char *sql = malloc((size_t)sz + 1);
+  fread(sql, 1, (size_t)sz, f);
+  sql[sz] = '\0';
+  fclose(f);
+  sqlite3_open(":memory:", &db);
+  rc = sqlite3_exec(db, sql, row, 0, &error);
+  free(sql);
+  if (rc != SQLITE_OK) { fprintf(stderr, "%s\n", error); return 1; }
+  sqlite3_close(db);
   return 0;
 }
 """)
-        result = self.sqlite(source, program)
+        result = self.sqlite(source, program, str(sql_file))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.split(), ["56", "2,3", "3.54.1"])
+        lines = result.stdout.strip().splitlines()
+        self.assertEqual(lines[:3], ["56", "2,3", "3.54.1"])
+        self.assertEqual(lines[3], self.helper.NEW_SOURCE_ID.decode())
+        self.assertEqual(lines[4:], ["219"])
         self.assertNotIn("AddressSanitizer", result.stderr)
 
     @unittest.skipUnless(CACHE.is_dir(), "restore the App Services dependency cache")
@@ -311,16 +409,18 @@ int main(void) {
         text = (ROOT / self.helper.WORKSPACE_STATE).read_text()
         metadata.write_text(text.replace(str(ROOT), str(self.root)))
         members = {}
-        original = True
+        needs_rebuild = False
         for name, (_, _, digest) in self.helper.SLICES.items():
             relative = self.helper.XCFRAMEWORK / name / "MozillaRustComponents.framework/MozillaRustComponents"
             target = self.root / relative
             target.parent.mkdir(parents=True)
             shutil.copyfile(ROOT / relative, target)
-            original = original and self.helper.state(target, digest) == "original"
+            slice_state = self.helper.state(target, digest, self.helper.NON_SQLITE_DIGESTS[name])
+            self.assertIn(slice_state, ("original", "superseded", "patched"))
+            needs_rebuild = needs_rebuild or slice_state != "patched"
             members[name] = subprocess.run(["xcrun", "lipo", "-archs", str(target)], check=True,
                                            stdout=subprocess.PIPE, text=True).stdout.split()
-        self.assertEqual(self.helper.apply(self.root), original)
+        self.assertEqual(self.helper.apply(self.root), needs_rebuild)
         self.assertFalse(self.helper.apply(self.root))
         for name, architectures in members.items():
             target = self.root / self.helper.XCFRAMEWORK / name / "MozillaRustComponents.framework/MozillaRustComponents"

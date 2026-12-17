@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Backport SQLite FTS5 fixes for CVE-2026-154739 and CVE-2026-154740 onto the bundled 3.54.1 App Services replacement (`3.54.1+fts5-20261217`).
 - Rebase the fork to Firefox for iOS 162.1.
 - Gate developer-channel VPN and Browser Data Transfer features off on personal-team builds and strip the Browser Data Transfer build phase.
 - Align popup `BlockOpeningExternalApps` default to `true` when the preference is unset.

@@ -254,6 +254,33 @@ package-cache hashes and embedded binary strings were inspected.
 - Native GitHub CI uses the reviewed `build-deps-2026-12-16` dependency snapshot
   matching the 162.1 Swift pins, Nimbus generator `164.20261203050238`, and SwiftLint.
 
+## App Services SQLite FTS5 backports, 18 December 2026
+
+Two FTS5 heap buffer overflows affecting SQLite through `3.55.0` (the latest
+sqlite.org release, with no tarball containing the fixes yet) were disclosed on
+17 December 2026:
+
+| Finding | Component | Classification |
+| --- | --- | --- |
+| [CVE-2026-154739](https://nvd.nist.gov/vuln/detail/CVE-2026-154739) (High, CVSS 4.0 8.5, `CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N`; CVSS 3.1 7.8) | SQLite `3.54.1` with `SQLITE_ENABLE_FTS5` in App Services `164.0.20261203050238` | Fixed in fork: backport of upstream [2f98790](https://github.com/sqlite/sqlite/commit/2f98790dd224128726c92a5771334d50fbab5f3a) (`bbbd431a20`). Clamps FTS5 `pgsz` to `0xFFFF - FTS5_DATA_PADDING` and zero-pads `NEAR` phrase position lists. |
+| [CVE-2026-154740](https://nvd.nist.gov/vuln/detail/CVE-2026-154740) (High, CVSS 4.0 8.5, `CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N`; CVSS 3.1 7.8) | SQLite `3.54.1` with `SQLITE_ENABLE_FTS5` in App Services `164.0.20261203050238` (`fts5MergePrefixLists()` on prefix `MATCH` queries) | Fixed in fork: backport of upstream [2e21a28](https://github.com/sqlite/sqlite/commit/2e21a28e8d6f579abceae3e995797a866e83356e) (`89c3edfb3a`). Stops `sqlite3Fts5PoslistNext64` on trailing column markers (`i>n`) and clears `p->bDelete` on hash scan advance. |
+| Same FTS5 CVEs | Glean 71 dynamic framework, separate SQLite copy | Unfixed opaque binary, not reachable: Glean issues no FTS5 SQL. |
+
+`scripts/prepare-appservices-sqlite.py` applies `patches/sqlite/CVE-2026-154739.patch`
+and `patches/sqlite/CVE-2026-154740.patch` to the verified `3.54.1` amalgamation,
+stamps `SQLITE_SOURCE_ID` with `+fts5-20261217`, verifies exact patched file
+SHA-256 hashes before compilation, and upgrades both original `3.50.2` and
+superseded unpatched `3.54.1` slices while checking the exact `NON_SQLITE_DIGESTS`.
+AddressSanitizer runs against the `3.54.1` amalgamation crash on both
+reproducers before patching and exit cleanly after applying both patches.
+Lower-severity SQLite FTS5 advisories ([CVE-2026-154741](https://nvd.nist.gov/vuln/detail/CVE-2026-154741),
+[CVE-2026-154742](https://nvd.nist.gov/vuln/detail/CVE-2026-154742), and
+[CVE-2026-152923](https://nvd.nist.gov/vuln/detail/CVE-2026-152923), CVSS 4.0 4.8)
+and Gecko-only [MFSA 2026-142 / CVE-2026-151049](https://www.mozilla.org/en-US/security/advisories/mfsa2026-142/)
+do not apply or stay below the build threshold. Retire these SQLite FTS5 patches
+once sqlite.org releases a fixed version above `3.55.0` and Application Services
+bundles it.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256
@@ -303,8 +330,8 @@ Re-review patches and hashes when updating Down; do not bypass a hash failure.
   `bincode` and other opaque transitive versions remain coverage gaps.
 - Mozilla Application Services `164.0.20261203050238` contains Rust/NSS/NSPR
   components without a binary-specific version/feature SBOM; only its SQLite object
-  is replaced with 3.54.1 (see above). Its binary embeds `serde_json` 1.0.142, and
-  Glean 71 keeps its own SQLite copy outside `MozillaRustComponents`.
+  is replaced with patched `3.54.1+fts5-20261217` (see above). Its binary embeds
+  `serde_json` 1.0.142, and Glean 71 keeps its own SQLite copy outside `MozillaRustComponents`.
 - Nested Glean locks and GCDWebServer pins differ across projects. Vendored code,
   Sentry CLI 1.73.0 transitives, and separately vendored BoringSSL remain partly
   unverified. Fuzi's system libxml2 and WKWebView/WebKit depend on device OS updates.
