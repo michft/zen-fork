@@ -7,7 +7,7 @@ the original local JJ history remains available in the local checkout.
 
 ## CI scope and runner limits
 
-Only `fork-ci.yml` and `release-ios.yml` run here. Inherited Mozilla workflow
+Only `fork-ci.yml`, `release-ios.yml`, and `testflight.yml` run here. Inherited Mozilla workflow
 automation is removed and disabled in GitHub. CODEOWNERS is `@michft`; issue and
 PR templates address this fork. CI opens no upstream PRs, comments, review requests,
 or tickets and invokes no Mozilla Taskcluster/Bitrise jobs.
@@ -122,8 +122,7 @@ Optional repository/environment variables:
 `debugging` uses an Apple Development identity/profile, registered devices, and
 Developer Mode. `release-testing` requires a matching Apple Distribution identity
 and ad hoc profile. Both exports are limited to registered devices. A public GitHub
-download does not make an IPA installable on every iPhone/iPad. App Store/TestFlight
-submission is a separate distribution operation.
+download does not make an IPA installable on every iPhone/iPad. App Store/TestFlight submission is handled separately by [internal TestFlight updates](testflight.md).
 
 A signed IPA necessarily embeds its provisioning profile, including registered-device
 UDIDs and public certificate/account metadata. Publishing the signed release publishes
