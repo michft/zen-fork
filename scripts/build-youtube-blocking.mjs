@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { RuleParser } from '@adguard/agtree/parser';
 import { QuoteUtils } from '@adguard/agtree/utils';
@@ -70,6 +70,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const rules = readFileSync(new URL('youtube-filter-rules.txt', sourceDirectory), 'utf8');
   const license = readFileSync(new URL('LICENSE', sourceDirectory), 'utf8');
   const output = new URL('../firefox-ios/Client/Assets/YouTubeAdBlocking.js', import.meta.url);
-  writeFileSync(output, `/*! AdGuard Scriptlets ${SCRIPTLETS_VERSION}, AdGuard YouTube filters, and uBlock Origin uAssets.\n${license}\n*/\n${compileYouTubeRules(rules)}`);
-  console.log(`Generated ${fileURLToPath(output)}`);
+  const content = `/*! AdGuard Scriptlets ${SCRIPTLETS_VERSION}, AdGuard YouTube filters, and uBlock Origin uAssets.\n${license}\n*/\n${compileYouTubeRules(rules)}`;
+  if (!existsSync(output) || readFileSync(output, 'utf8') !== content) {
+    writeFileSync(output, content);
+    console.log(`Generated ${fileURLToPath(output)}`);
+  }
 }

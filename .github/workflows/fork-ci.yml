@@ -2,7 +2,7 @@ name: michft fork CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'sync-firefox-*']
   push:
     branches: [main]
   workflow_dispatch:
@@ -23,16 +23,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test deployment and release validation
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '11.28.13'
+      - name: Test deployment, release validation and bundled scripts
         run: |
-          python3 -m unittest discover -s scripts -p 'test_deploy_device.py'
-          python3 -m unittest discover -s scripts -p 'test_release_ios.py'
-          python3 -m unittest discover -s scripts -p 'test_prepare_ci_dependencies.py'
-          python3 -m unittest discover -s scripts -p 'test_prepare_down_security.py'
-          python3 -m unittest discover -s scripts -p 'test_prepare_appservices_sqlite.py'
+          pnpm install --frozen-lockfile
+          ./scripts/check-fork.sh
 
   universal-build:
-    if: github.repository == 'michft/zen-fork'
+    if: github.repository == 'michft/zen-fork' && (github.event_name != 'pull_request' || github.base_ref == 'main')
     needs: scripts
     runs-on: xcode-27
     timeout-minutes: 90
@@ -56,7 +60,6 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           pnpm install --frozen-lockfile
-          node --test scripts/test-fast-uri-security.mjs scripts/test-youtube-blocking.mjs scripts/test-webpack-entries.mjs
           python3 - <<'PY'
           import json, os, pathlib, re
           manifest = json.loads(pathlib.Path('ci/dependencies.json').read_text())
@@ -80,7 +83,7 @@ jobs:
           cp scripts/nimbus-fml-offline.sh firefox-ios/bin/nimbus-fml.sh
       - name: Test project preparation
         run: |
-          python3 -m unittest discover -s scripts -p 'test_prepare_personal_device.py'
+          ./scripts/check-fork.sh --webkit
           DOWN_CMARK_INTEGRATION=1 python3 -m unittest discover -s scripts -p 'test_prepare_down_security.py'
           APPSERVICES_SQLITE_INTEGRATION=1 python3 -m unittest discover -s scripts -p 'test_prepare_appservices_sqlite.py'
       - name: Archive universal unsigned Release app

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separate Bilby Dev from BilbyBrowser Release, reuse unchanged build inputs and build once for both devices.
+- Check Release branding and app symbols before TestFlight export. Run fast fork tests on stacked PRs.
+- Include the fork-only GitHub Issues triage skill and collect the affected channel in bug reports.
+
 - Add GitHub Actions internal TestFlight upload workflow (`.github/workflows/testflight.yml`), `scripts/release-ios.py --method app-store-connect [--upload]`, and [docs/testflight.md](docs/testflight.md).
 - Backport SQLite FTS5 fixes for CVE-2026-154739 and CVE-2026-154740 onto the bundled 3.54.1 App Services replacement (`3.54.1+fts5-20261217`).
 - Rebase the fork to Firefox for iOS 162.1.

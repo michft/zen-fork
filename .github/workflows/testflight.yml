@@ -59,6 +59,20 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as env:
               env.write(f'TESTFLIGHT_VERSION={version}\nTESTFLIGHT_BUILD_NUMBER={build_number}\n')
           PY
+      - name: Check TestFlight configuration before downloading dependencies
+        env:
+          CONFIGURED: >-
+            ${{ secrets.TESTFLIGHT_CERTIFICATE_P12_BASE64 != '' &&
+              secrets.TESTFLIGHT_CERTIFICATE_PASSWORD != '' &&
+              secrets.TESTFLIGHT_PROVISION_PROFILE_BASE64 != '' &&
+              secrets.ASC_PRIVATE_KEY_P8_BASE64 != '' &&
+              secrets.ASC_KEY_ID != '' &&
+              secrets.ASC_ISSUER_ID != '' }}
+        run: |
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "Configure the six ios-testflight secrets listed in docs/testflight.md." >&2
+            exit 1
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.24.0'

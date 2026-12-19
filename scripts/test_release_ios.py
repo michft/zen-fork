@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 import plistlib
-import shutil
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -37,13 +36,14 @@ class ReleaseIOSTests(unittest.TestCase):
             "Entitlements": {"application-identifier": "PP97C35JA7.*", "get-task-allow": True,
                              "com.apple.developer.team-identifier": "PP97C35JA7"},
         }
-        self.info = {"CFBundleIdentifier": "net.mich431.ffoxfork.dev", "CFBundleVersion": "42",
+        self.info = {"CFBundleDisplayName": "BilbyBrowser", "CFBundleExecutable": "Client",
+                     "CFBundleIdentifier": "net.mich431.ffoxfork.dev", "CFBundleVersion": "42",
                      "CFBundleShortVersionString": "0.1.0", "UIDeviceFamily": [1, 2]}
         lock = self.root / "firefox-ios/Client.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
         lock.parent.mkdir(parents=True)
         lock.write_text(json.dumps({"pins": [{"identity": "modifiedcopymacro",
                                               "state": {"revision": self.helper.MACRO_REVISION}}]}))
-        self.project = self.root / ".build/personal-device/Client.xcodeproj"
+        self.project = self.root / ".build/release-project/Client.xcodeproj"
         self.project.mkdir(parents=True)
         (self.project.parent / "Info.plist").write_bytes(plistlib.dumps({"ZenPersonalTeam": True}))
         (self.project / "project.pbxproj").write_bytes(plistlib.dumps({"objects": {
@@ -186,7 +186,7 @@ class ReleaseIOSTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_app_version_bundle_and_device_family_must_match(self):
-        cases = {"CFBundleIdentifier": "wrong.app", "CFBundleVersion": "1",
+        cases = {"CFBundleDisplayName": "Bilby Dev", "CFBundleIdentifier": "wrong.app", "CFBundleVersion": "1",
                  "CFBundleShortVersionString": "99.0.0", "UIDeviceFamily": [1]}
         for key, value in cases.items():
             with self.subTest(key=key):
@@ -405,7 +405,7 @@ class ReleaseIOSTests(unittest.TestCase):
             result = self.command(command, capture)
             if command[0] == "xcodebuild" and "archive" in command:
                 archive = Path(command[command.index("-archivePath") + 1])
-                shutil.rmtree(archive / "dSYMs")
+                (archive / "dSYMs/Client.app.dSYM").rename(archive / "dSYMs/Unrelated.framework.dSYM")
             return result
 
         with self.assertRaises(ValueError):

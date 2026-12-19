@@ -1,4 +1,4 @@
-# Deploy FFox fork dev from Terminal
+# Deploy Bilby Dev from Terminal
 
 From this repo directory on the Mac:
 
@@ -9,13 +9,22 @@ From this repo directory on the Mac:
 ./scripts/deploy-device.py both      # deadbeef7, then deadbeef6; excludes Lois-iPad
 ```
 
-The script builds the current working copy, including uncommitted edits. It rebuilds
-the bundled JavaScript and YouTube filters, regenerates the isolated Personal Team
-project, builds and signs with Xcode, verifies the app signature and provisioning
-profile, installs over the existing app, and launches it. It does not uninstall the
-app, so its data is retained. Each device gets a destination-specific build; the
-second build reuses Xcode's incremental build cache. A failure stops the command
-with a nonzero exit code; any earlier successful device deployment remains installed.
+**Bilby Dev** uses the beta icon, the `bilby-dev` public URL scheme and
+`net.mich431.ffoxfork.debug`. The [TestFlight build](testflight.md) keeps
+`net.mich431.ffoxfork.dev`. The first Debug install starts with separate data.
+Use `--bundle-id net.mich431.ffoxfork.dev` only to deliberately update the
+legacy app in place. That can replace a TestFlight install.
+
+The script builds the current working copy, including uncommitted edits.
+It runs the YouTube generator, reuses webpack's local cache in `.build/webpack`,
+checks dependency patches and rewrites only changed project inputs.
+Single-device builds target the selected device for provisioning.
+`both` builds one universal app and checks its signature, family support,
+profile expiry and coverage of both devices before installing either copy.
+If a device is missing from the profile, run its single-device command first.
+
+Installs and launches run sequentially. An error stops the command and leaves
+earlier installations in place.
 An explicit iOS `Locked` launch refusal after successful installation is deferred
 verification: the update succeeded, and `both` continues to the other device.
 
@@ -40,7 +49,7 @@ cache. Restore that cache before deploying. See [fork setup and limitations](iph
   `./scripts/deploy-device.py deadbeef7 --skip-macro-validation`.
 - Keep internet available for Apple signing and device verification.
 
-Defaults match this fork: team `PP97C35JA7`, bundle `net.mich431.ffoxfork.dev`, and
+Defaults match this fork: team `PP97C35JA7`, bundle `net.mich431.ffoxfork.debug`, and
 the known UDIDs of deadbeef7/deadbeef6/Lois-iPad. `Lois-iPad` maps to
 `00008132-000471C02620C01C`; `both` still selects only deadbeef7/deadbeef6. Lois is used only when specifically
 requested; ordinary weekly runs ignore it.
@@ -71,16 +80,17 @@ This setting does not make the foreground launch verified.
 
 If installation succeeds but iOS reports `Locked` for launch, the script reports
 installation success with launch deferred, then continues the next target. Open
-FFox after unlocking for launch/UI verification. Other launch errors still fail.
+Bilby Dev after unlocking for launch/UI verification. Other launch errors still fail.
 For those errors, unlock the device and check Developer Mode. For an untrusted-developer popup, open
 Settings > General > VPN & Device Management > Developer App > Trust/Verify, with
-internet connected. Then open FFox fork dev. The script cannot accept device trust
+internet connected. Then open Bilby Dev. The script cannot accept device trust
 prompts for you.
 
 ## Checks
 
 ```sh
-python3 -m unittest scripts/test_deploy_device.py scripts/test_prepare_personal_device.py
+./scripts/check-fork.sh
+./scripts/check-fork.sh --webkit  # include native macOS WebKit fixtures
 ```
 
 Deployment tests mock Apple tools; they do not build or install on hardware.

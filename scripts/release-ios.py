@@ -119,10 +119,11 @@ def decode_profile(path):
 
 def verify_app(app, args, profile=None):
     info = plistlib.loads((app / "Info.plist").read_bytes())
-    expected = {"CFBundleIdentifier": args.bundle_id, "CFBundleShortVersionString": args.version,
+    expected = {"CFBundleIdentifier": args.bundle_id, "CFBundleDisplayName": "BilbyBrowser",
+                "CFBundleShortVersionString": args.version,
                 "CFBundleVersion": args.build_number}
     if any(info.get(key) != value for key, value in expected.items()):
-        raise ValueError("Built app has an unexpected identifier or version")
+        raise ValueError("Built app has an unexpected name, identifier or version")
     if sorted(info.get("UIDeviceFamily", [])) != [1, 2]:
         raise ValueError("Built app must support both iPhone and iPad")
     if args.unsigned and (app / "embedded.mobileprovision").exists():
@@ -202,7 +203,9 @@ def release(args):
         symbols = None
         if args.method == "app-store-connect":
             symbols = archive / "dSYMs"
-            if not symbols.is_dir() or not any(symbols.glob("*.dSYM")):
+            executable = plistlib.loads((apps[0] / "Info.plist").read_bytes())["CFBundleExecutable"]
+            dwarf = symbols / f"{apps[0].name}.dSYM" / "Contents/Resources/DWARF" / executable
+            if not dwarf.is_file() or not dwarf.stat().st_size:
                 raise ValueError("App Store archive is missing debug symbols")
         artifacts = []
         if args.unsigned:
