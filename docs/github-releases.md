@@ -121,7 +121,7 @@ Optional repository/environment variables:
 | Variable | Default |
 | --- | --- |
 | `IOS_TEAM_ID` | `PP97C35JA7` |
-| `IOS_BUNDLE_ID` | `net.mich431.ffoxfork.dev` |
+| `IOS_BUNDLE_ID` | `net.mich431.bilbybrowser` |
 | `IOS_EXPORT_METHOD` | `debugging` |
 
 `debugging` uses an Apple Development identity/profile, registered devices, and

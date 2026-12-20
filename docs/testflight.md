@@ -21,8 +21,8 @@ after 90 days. Upload a replacement with a higher build number before expiry;
 builds default `CFBundleVersion` to UTC `YYYYMMDDHHMM` and never go to external
 TestFlight testing or App Store review.
 
-Release uses **BilbyBrowser**, the blue developer icon and the existing
-`net.mich431.ffoxfork.dev` identity by default. Its generated Xcode project lives
+Release uses **BilbyBrowser**, the blue developer icon and
+`net.mich431.bilbybrowser` (registered as **Bilby Browser**). Its generated Xcode project lives
 in `.build/release-project`. Export requires the app executable's own nonempty
 dSYM. [Local Debug installs](command-line-deploy.md) use a separate ID by default.
 
@@ -30,11 +30,12 @@ dSYM. [Local Debug installs](command-line-deploy.md) use a separate ID by defaul
 
 1. Use paid Apple Developer team `PP97C35JA7` (or override `IOS_TEAM_ID`). Accept
    current Apple agreements in App Store Connect.
-2. Register the explicit bundle ID `net.mich431.ffoxfork.dev` and create its iOS
-   app record in App Store Connect (or override `IOS_BUNDLE_ID`). Keep the bundle
-   ID identical to the installed fork to preserve its app sandbox.
+2. Select or create the iOS app record for `net.mich431.bilbybrowser` in
+   App Store Connect. The previous TestFlight record uses `net.mich431.ffoxfork.dev`,
+   now the Debug ID. [Apple fixes the bundle ID after the first upload](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/).
+   The new app has separate data and needs its own tester assignments.
 3. Create an Apple Distribution certificate and an explicit App Store Connect
-   provisioning profile (`beta-reports-active: true`, no device list or wildcard).
+   provisioning profile for the new ID (`beta-reports-active: true`, no device list or wildcard).
    Export exactly one matching identity with its private key as a
    password-protected P12. Development, ad hoc, wildcard, and enterprise profiles
    are rejected.
@@ -61,7 +62,7 @@ PRs, logs, or workflow inputs.
 | Optional environment variable | Default |
 | --- | --- |
 | `IOS_TEAM_ID` | `PP97C35JA7` |
-| `IOS_BUNDLE_ID` | `net.mich431.ffoxfork.dev` |
+| `IOS_BUNDLE_ID` | `net.mich431.bilbybrowser` |
 
 Example upload commands:
 

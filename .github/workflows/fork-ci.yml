@@ -43,7 +43,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID || 'PP97C35JA7' }}
-      IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'net.mich431.ffoxfork.dev' }}
+      IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'net.mich431.bilbybrowser' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

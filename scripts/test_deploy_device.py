@@ -33,13 +33,13 @@ class DeployDeviceTests(unittest.TestCase):
         self.app = self.root / ".build/DeviceDerivedData/Build/Products/Debug-iphoneos/Client.app"
         self.app.mkdir(parents=True)
         (self.app / "Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleIdentifier": "net.mich431.ffoxfork.debug",
+            "CFBundleIdentifier": "net.mich431.ffoxfork.dev",
             "UIDeviceFamily": [1, 2],
         }))
         (self.app / "embedded.mobileprovision").touch()
         self.profile = {
             "ExpirationDate": datetime.now(timezone.utc) + timedelta(days=1),
-            "Entitlements": {"application-identifier": "PP97C35JA7.net.mich431.ffoxfork.debug"},
+            "Entitlements": {"application-identifier": "PP97C35JA7.net.mich431.ffoxfork.dev"},
             "ProvisionedDevices": list(self.deployer.DEVICES.values()),
         }
 
@@ -96,14 +96,14 @@ class DeployDeviceTests(unittest.TestCase):
 
     def test_both_rejects_phone_only_app(self):
         (self.app / "Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleIdentifier": "net.mich431.ffoxfork.debug", "UIDeviceFamily": [1],
+            "CFBundleIdentifier": "net.mich431.ffoxfork.dev", "UIDeviceFamily": [1],
         }))
         with self.assertRaisesRegex(RuntimeError, "iPad"):
             self.run_deploy(self.deployer.arguments(["both"]))
         self.assertFalse(any("install" in command for command in self.calls))
 
     def test_explicit_bundle_id_still_controls_preparation_and_launch(self):
-        bundle = "net.mich431.ffoxfork.dev"
+        bundle = "org.example.bilby.custom"
         self.profile["Entitlements"]["application-identifier"] = "PP97C35JA7." + bundle
         (self.app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))
         calls = self.run_deploy(self.deployer.arguments(["--bundle-id", bundle]))

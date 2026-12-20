@@ -27,7 +27,7 @@ def arguments(argv=None):
     parser.add_argument("--build-number", required=True)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--team", default="PP97C35JA7")
-    parser.add_argument("--bundle-id", default="net.mich431.ffoxfork.dev")
+    parser.add_argument("--bundle-id", default="net.mich431.bilbybrowser")
     signing = parser.add_mutually_exclusive_group(required=True)
     signing.add_argument("--unsigned", action="store_true")
     signing.add_argument("--profile", type=Path)

@@ -27,8 +27,8 @@ def arguments(argv=None):
     parser.add_argument("device", nargs="?", default="deadbeef7",
                         choices=[*DEVICES, "both"])
     parser.add_argument("--team", default="PP97C35JA7")
-    parser.add_argument("--bundle-id", default="net.mich431.ffoxfork.debug",
-                        help="Local app ID (default: %(default)s). Overrides may replace an existing app.")
+    parser.add_argument("--bundle-id", default="net.mich431.ffoxfork.dev",
+                        help="Local app ID (default: %(default)s). An install can replace an older TestFlight build with the same ID.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print commands without building or changing anything")
     parser.add_argument("--skip-macro-validation", action="store_true",

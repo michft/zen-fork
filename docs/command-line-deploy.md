@@ -10,10 +10,10 @@ From this repo directory on the Mac:
 ```
 
 **Bilby Dev** uses the beta icon, the `bilby-dev` public URL scheme and
-`net.mich431.ffoxfork.debug`. The [TestFlight build](testflight.md) keeps
-`net.mich431.ffoxfork.dev`. The first Debug install starts with separate data.
-Use `--bundle-id net.mich431.ffoxfork.dev` only to deliberately update the
-legacy app in place. That can replace a TestFlight install.
+`net.mich431.ffoxfork.dev` (registered as **Bilby Browser with ublock**).
+Installing it can replace an older TestFlight build that used this ID.
+The [new TestFlight build](testflight.md) uses `net.mich431.bilbybrowser`
+and starts with separate app data.
 
 The script builds the current working copy, including uncommitted edits.
 It runs the YouTube generator, reuses webpack's local cache in `.build/webpack`,
@@ -49,8 +49,7 @@ cache. Restore that cache before deploying. See [fork setup and limitations](iph
   `./scripts/deploy-device.py deadbeef7 --skip-macro-validation`.
 - Keep internet available for Apple signing and device verification.
 
-Defaults match this fork: team `PP97C35JA7`, bundle `net.mich431.ffoxfork.debug`, and
-the known UDIDs of deadbeef7/deadbeef6/Lois-iPad. `Lois-iPad` maps to
+The script defaults to team `PP97C35JA7` and the known device IDs. `Lois-iPad` maps to
 `00008132-000471C02620C01C`; `both` still selects only deadbeef7/deadbeef6. Lois is used only when specifically
 requested; ordinary weekly runs ignore it.
 Override signing explicitly when needed:

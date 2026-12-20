@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Separate Bilby Dev from BilbyBrowser Release, reuse unchanged build inputs and build once for both devices.
+- Use `net.mich431.ffoxfork.dev` for Bilby Dev and `net.mich431.bilbybrowser` for Release and TestFlight.
+- For device builds, reuse unchanged build inputs and build once for both devices.
 - Check Release branding and app symbols before TestFlight export. Run fast fork tests on stacked PRs.
 - Include the fork-only GitHub Issues triage skill and collect the affected channel in bug reports.
 
