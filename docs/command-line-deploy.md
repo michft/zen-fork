@@ -9,7 +9,8 @@ From this repo directory on the Mac:
 ./scripts/deploy-device.py both      # deadbeef7, then deadbeef6; excludes Lois-iPad
 ```
 
-**Bilby Dev** uses the beta icon, the `bilby-dev` public URL scheme and
+**Bilby Dev** uses the same blue developer icon as Release. Its public URL
+scheme is `bilby-dev` and its bundle ID is
 `net.mich431.ffoxfork.dev` (registered as **Bilby Browser with ublock**).
 Installing it can replace an older TestFlight build that used this ID.
 The [new TestFlight build](testflight.md) uses `net.mich431.bilbybrowser`

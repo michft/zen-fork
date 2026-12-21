@@ -41,11 +41,10 @@ class PreparePersonalDeviceTests(unittest.TestCase):
             source = app_root / "Client.xcodeproj"
             scheme_dir = source / "xcshareddata" / "xcschemes"
             scheme_dir.mkdir(parents=True)
-            for icon in ("AppIcon_Beta", "AppIcon_Developer"):
-                folder = app_root / "Client/Assets/LiquidGlassAppIcons" / f"{icon}.icon"
-                (folder / "Assets").mkdir(parents=True)
-                (folder / "Assets/icon.svg").touch()
-                (folder / "icon.json").write_text(json.dumps({"groups": [{"layers": [{"image-name": "icon.svg"}]}]}))
+            folder = app_root / "Client/Assets/LiquidGlassAppIcons/AppIcon_Developer.icon"
+            (folder / "Assets").mkdir(parents=True)
+            (folder / "Assets/icon.svg").touch()
+            (folder / "icon.json").write_text(json.dumps({"groups": [{"layers": [{"image-name": "icon.svg"}]}]}))
 
             extension_types = [
                 "com.apple.product-type.app-extension",
@@ -113,7 +112,7 @@ class PreparePersonalDeviceTests(unittest.TestCase):
             self.assertEqual(client["dependencies"], [])
             self.assertEqual(client["buildPhases"], ["APP_PHASE", "LINT_PHASE"])
             self.assertEqual(objects["DEBUG"]["buildSettings"]["MOZ_BUNDLE_DISPLAY_NAME"], "Bilby Dev")
-            self.assertEqual(objects["DEBUG"]["buildSettings"]["ASSETCATALOG_COMPILER_APPICON_NAME"], "AppIcon_Beta")
+            self.assertEqual(objects["DEBUG"]["buildSettings"]["ASSETCATALOG_COMPILER_APPICON_NAME"], "AppIcon_Developer")
             self.assertEqual(objects["DEBUG"]["buildSettings"]["MOZ_PUBLIC_URL_SCHEME"], "bilby-dev")
             self.assertEqual(objects["DEBUG"]["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"], "com.example.ffox.dev")
             self.assertEqual(plistlib.loads((project.parent / "Info.plist").read_bytes())["ZenPersonalTeam"], True)

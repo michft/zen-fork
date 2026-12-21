@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use the blue Firefox developer icon for Bilby Dev on iPhone and iPad, matching Release and TestFlight.
 - Update DOMPurify to 3.5.2 (CVE-2026-155438) and build-only semver to 6.3.2 (CVE-2026-137201).
 - Use `net.mich431.ffoxfork.dev` for Bilby Dev and `net.mich431.bilbybrowser` for Release and TestFlight.
 - For device builds, reuse unchanged build inputs and build once for both devices.

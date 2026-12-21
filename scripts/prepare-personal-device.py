@@ -101,7 +101,7 @@ def prepare(team: str, bundle_id: str, configuration: str = "Debug") -> Path:
     client = next(obj for obj in objects.values()
                   if obj["isa"] == "PBXNativeTarget" and obj["name"] == "Client")
     validate_client_phases(objects, client)
-    icon = "AppIcon_Beta" if debug else "AppIcon_Developer"
+    icon = "AppIcon_Developer"
     validate_icon(app_root, icon)
     extensions = {key for key, obj in objects.items()
                   if ".app-extension" in obj.get("productType", "")}
