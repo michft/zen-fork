@@ -93,4 +93,5 @@ prompts for you.
 ./scripts/check-fork.sh --webkit  # include native macOS WebKit fixtures
 ```
 
-Deployment tests mock Apple tools; they do not build or install on hardware.
+Deployment tests mock Apple tools. For a real unsigned iPhone/iPad archive,
+run the [local native PR check](github-releases.md#local-native-pr-check).

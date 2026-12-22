@@ -9,7 +9,10 @@ See [CI, signed releases, and installation limits](docs/github-releases.md).
 ## Fork development
 
 Run `./scripts/check-fork.sh` after installing the pinned JS dependencies.
-Add `--webkit` on macOS for the Swift WebKit smoke tests.
+GitHub runs those tests and builds the JS bundles on Ubuntu.
+On a prepared Mac, run [`./scripts/check-fork.sh --native`](docs/github-releases.md#local-native-pr-check)
+before merging to check WebKit, SQLite, cmark and the unsigned iPhone/iPad archive.
+Use `--webkit` for a quicker smoke test without archiving.
 [Bilby Dev](docs/command-line-deploy.md) installs alongside the
 [TestFlight Release build](docs/testflight.md) with separate browsing data.
 
