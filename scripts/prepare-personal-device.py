@@ -22,6 +22,41 @@ def apply_security_patches(root):
         module.apply(root)
 
 
+def write_if_changed(path, data):
+    if not path.is_file() or path.read_bytes() != data:
+        path.write_bytes(data)
+
+
+def validate_client_phases(objects, client):
+    allowed = {
+        "PBXCopyFilesBuildPhase": {"Copy Frameworks", "Embed App Extensions"},
+        "PBXShellScriptBuildPhase": {
+            "Swiftlint", "Populate test-fixtures script", "Populate reader-mode script",
+            "Glean SDK Generator Script", "Nimbus Feature Manifest Generator Script",
+            "Conditionally Add Optional Resources", "Strip Symbols",
+            "Add Browser Data Transfer Activities", "4368F81027955AE80013419B",
+        },
+    }
+    for key in client["buildPhases"]:
+        phase = objects[key]
+        kind = phase["isa"]
+        if kind in ("PBXSourcesBuildPhase", "PBXResourcesBuildPhase", "PBXFrameworksBuildPhase"):
+            continue
+        name = phase.get("name", key)
+        if name not in allowed.get(kind, set()):
+            raise ValueError(f"Review unexpected Client build phase before building: {kind} {name}")
+        allowed[kind].remove(name)
+
+
+def validate_icon(app_root, icon):
+    folder = app_root / "Client/Assets/LiquidGlassAppIcons" / f"{icon}.icon"
+    manifest = json.loads((folder / "icon.json").read_text())
+    images = [layer["image-name"] for group in manifest["groups"] for layer in group["layers"]
+              if "image-name" in layer]
+    if not images or any(not (folder / "Assets" / name).is_file() for name in images):
+        raise ValueError(f"Missing image in {icon}")
+
+
 def prepare(team: str, bundle_id: str, configuration: str = "Debug") -> Path:
     if not re.fullmatch(r"[A-Z0-9]{10}", team):
         raise ValueError("Expected a 10-character Apple development team ID")
@@ -34,9 +69,12 @@ def prepare(team: str, bundle_id: str, configuration: str = "Debug") -> Path:
     apply_security_patches(root)
     app_root = root / "firefox-ios"
     source = app_root / "Client.xcodeproj"
-    output = root / ".build" / "personal-device"
+    debug = configuration == "Debug"
+    output = root / ".build" / ("personal-device" if debug else "release-project")
     project = output / "Client.xcodeproj"
-    shutil.copytree(source, project, dirs_exist_ok=True, ignore=shutil.ignore_patterns("xcuserdata"))
+    shutil.copytree(source, project, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("xcuserdata", "project.pbxproj", "Fennec.xcscheme"),
+                    copy_function=lambda src, dst: write_if_changed(Path(dst), Path(src).read_bytes()))
     data = json.loads(subprocess.check_output([
         "plutil", "-convert", "json", "-o", "-", str(source / "project.pbxproj")
     ]))
@@ -62,6 +100,9 @@ def prepare(team: str, bundle_id: str, configuration: str = "Debug") -> Path:
     objects[data["rootObject"]]["projectDirPath"] = str(app_root)
     client = next(obj for obj in objects.values()
                   if obj["isa"] == "PBXNativeTarget" and obj["name"] == "Client")
+    validate_client_phases(objects, client)
+    icon = "AppIcon_Developer"
+    validate_icon(app_root, icon)
     extensions = {key for key, obj in objects.items()
                   if ".app-extension" in obj.get("productType", "")}
     stripped_phases = {"Embed App Extensions", "Add Browser Data Transfer Activities"}
@@ -75,29 +116,33 @@ def prepare(team: str, bundle_id: str, configuration: str = "Debug") -> Path:
     info = plistlib.loads((app_root / "Client" / "Info.plist").read_bytes())
     info["ZenPersonalTeam"] = True
     info_path = output / "Info.plist"
-    info_path.write_bytes(plistlib.dumps(info))
+    write_if_changed(info_path, plistlib.dumps(info))
     entitlements = output / "PersonalTeam.entitlements"
-    entitlements.write_bytes(plistlib.dumps({
+    write_if_changed(entitlements, plistlib.dumps({
         "keychain-access-groups": ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"]
     }))
     configurations = objects[client["buildConfigurationList"]]["buildConfigurations"]
-    for key in configurations:
-        if objects[key]["name"] != configuration:
-            continue
-        objects[key]["buildSettings"].update({
-            "CODE_SIGN_ENTITLEMENTS": str(entitlements),
-            "CODE_SIGN_STYLE": "Automatic",
-            "DEVELOPMENT_TEAM": team,
-            "INFOPLIST_FILE": str(info_path),
-            "MOZ_BUNDLE_ID": bundle_id,
-            "MOZ_BUNDLE_DISPLAY_NAME": "FFox fork dev",
-            "PRODUCT_BUNDLE_IDENTIFIER": bundle_id,
-            "PROVISIONING_PROFILE_SPECIFIER": "",
-        })
-    (project / "project.pbxproj").write_bytes(plistlib.dumps(data, sort_keys=False))
+    selected = [objects[key]["buildSettings"] for key in configurations if objects[key]["name"] == configuration]
+    if len(selected) != 1:
+        raise ValueError(f"Expected one Client {configuration} configuration")
+    settings = selected[0]
+    settings.update({
+        "CODE_SIGN_ENTITLEMENTS": str(entitlements),
+        "CODE_SIGN_STYLE": "Automatic",
+        "DEVELOPMENT_TEAM": team,
+        "INFOPLIST_FILE": str(info_path),
+        "MOZ_BUNDLE_ID": bundle_id,
+        "MOZ_BUNDLE_DISPLAY_NAME": "Bilby Dev" if debug else "BilbyBrowser",
+        "ASSETCATALOG_COMPILER_APPICON_NAME": icon,
+        "PRODUCT_BUNDLE_IDENTIFIER": bundle_id,
+        "PROVISIONING_PROFILE_SPECIFIER": "",
+    })
+    if debug:
+        settings["MOZ_PUBLIC_URL_SCHEME"] = "bilby-dev"
+    write_if_changed(project / "project.pbxproj", plistlib.dumps(data))
 
     scheme_path = project / "xcshareddata" / "xcschemes" / "Fennec.xcscheme"
-    scheme = ET.parse(scheme_path)
+    scheme = ET.parse(source / scheme_path.relative_to(project))
     if configuration == "Release":
         archive = scheme.find("ArchiveAction")
         if archive is not None:
@@ -110,7 +155,7 @@ def prepare(team: str, bundle_id: str, configuration: str = "Debug") -> Path:
             reference.set("ReferencedContainer", "container:" + str(project))
         elif container.startswith("container:../"):
             reference.set("ReferencedContainer", "container:" + str((app_root / container[10:]).resolve()))
-    scheme.write(scheme_path, encoding="utf-8", xml_declaration=True)
+    write_if_changed(scheme_path, ET.tostring(scheme.getroot(), encoding="utf-8", xml_declaration=True))
     return project
 
 

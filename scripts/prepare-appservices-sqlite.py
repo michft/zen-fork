@@ -289,6 +289,8 @@ def rebuild_archive(archive, source, sdk, target, work):
 
 
 def rebuild(binary, source, sdk, targets, work):
+    if not shutil.which("xcrun"):
+        raise RuntimeError("Missing required tool: xcrun")
     output = work / "output"
     if len(targets) == 1:
         shutil.copyfile(binary, output)
@@ -363,8 +365,6 @@ def apply(root=ROOT):
         return False
     if any(current == "unknown" for _, current in binaries.values()):
         raise ValueError("App Services library changed; review the SQLite replacement before building")
-    if not shutil.which("xcrun"):
-        raise RuntimeError("Missing required tool: xcrun")
     with tempfile.TemporaryDirectory(prefix="appservices-sqlite-") as directory:
         stage = Path(directory)
         source = unpack_source(stage)

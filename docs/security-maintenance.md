@@ -281,6 +281,23 @@ do not apply or stay below the build threshold. Retire these SQLite FTS5 patches
 once sqlite.org releases a fixed version above `3.55.0` and Application Services
 bundles it.
 
+## Weekly review 21 December 2026
+
+- DOMPurify 3.5.2 contains the fix for [CVE-2026-155438](https://github.com/advisories/GHSA-mqg5-6mgp-fw4h)
+  (High 7.6). Reader and Summarizer use `WHOLE_DOCUMENT` and omit the affected
+  `SAFE_FOR_TEMPLATES` mode. The release-age exception is scoped to this exact
+  security release.
+- Build-only semver 6.3.2 fixes [CVE-2026-137201](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+  (Moderate 6.2) in Babel's dependency graph. The inspected ranges come from
+  local build configuration and plugins.
+- The prepared App Services 164 device binary must contain the SQLite
+  `+fts5-20261217` source ID for CVE-2026-154739 and CVE-2026-154740. The
+  prior BilbyBrowser TestFlight build predates that backport.
+- The two default devices were on 27.2.1 at scan time. Apple's
+  [iOS/iPadOS 27.3 update](https://support.apple.com/en-us/150141) supplies the
+  WebKit fixes. Glean's separate SQLite copy and prebuilt Rust coverage gaps
+  remain as documented below.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256

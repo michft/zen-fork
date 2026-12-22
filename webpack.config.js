@@ -63,6 +63,11 @@ const CustomResourceURIWebpackPlugin =
 
 module.exports = {
   mode: "production",
+  cache: process.env.BILBY_INCREMENTAL_JS === "1" ? {
+    type: "filesystem",
+    cacheDirectory: path.resolve(__dirname, ".build/webpack"),
+    buildDependencies: { config: [__filename, path.resolve(__dirname, "pnpm-lock.yaml")] },
+  } : false,
   entry: {
     AllFramesAtDocumentStart,
     AllFramesAtDocumentEnd,

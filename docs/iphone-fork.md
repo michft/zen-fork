@@ -1,4 +1,4 @@
-# FFox fork dev for iPhone and iPad
+# BilbyBrowser for iPhone and iPad
 
 This is a local source fork of [Firefox iOS](https://github.com/mozilla-mobile/firefox-ios),
 based on upstream Firefox iOS 162.1 (`336c73ae`). It uses the native Swift application and
@@ -67,13 +67,7 @@ and reloading remains available. Ads inside the separate YouTube app are unaffec
 ### YouTube validation
 
 ```bash
-node --test scripts/test-youtube-blocking.mjs
-xcrun swiftc -O -module-cache-path /tmp/ffox-swift-module-cache \
-  -framework Cocoa -framework WebKit scripts/check-youtube-blocking.swift \
-  -o /tmp/ffox-youtube-check
-/tmp/ffox-youtube-check
-/tmp/ffox-youtube-check --disabled
-/tmp/ffox-youtube-check --unrelated
+./scripts/check-fork.sh --webkit
 ```
 
 All three WebKit cases and the three generator checks passed on 2026-09-21.
@@ -90,8 +84,8 @@ were added but have not been run. Real YouTube replay confirmation is pending.
 
 ## Setup and installation status
 
-The development app is named **FFox fork dev**. Device build preparation uses an
-isolated generated project; the upstream project's signing settings remain intact.
+[Bilby Dev](command-line-deploy.md) and [BilbyBrowser Release](testflight.md)
+use separate generated projects and default bundle IDs. Upstream signing settings remain intact.
 
 Use the Xcode version specified in the root README. The application project is
 `firefox-ios/Client.xcodeproj`, scheme `Fennec`. Native code remains Swift because

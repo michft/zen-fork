@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Use the blue Firefox developer icon for Bilby Dev on iPhone and iPad, matching Release and TestFlight.
+- Update DOMPurify to 3.5.2 (CVE-2026-155438) and build-only semver to 6.3.2 (CVE-2026-137201).
+- Use `net.mich431.ffoxfork.dev` for Bilby Dev and `net.mich431.bilbybrowser` for Release and TestFlight.
+- For device builds, reuse unchanged build inputs and build once for both devices.
+- Check Release branding and app symbols before TestFlight export. Run fast fork tests on stacked PRs.
+- Include the fork-only GitHub Issues triage skill and collect the affected channel in bug reports.
+
 - Add GitHub Actions internal TestFlight upload workflow (`.github/workflows/testflight.yml`), `scripts/release-ios.py --method app-store-connect [--upload]`, and [docs/testflight.md](docs/testflight.md).
 - Backport SQLite FTS5 fixes for CVE-2026-154739 and CVE-2026-154740 onto the bundled 3.54.1 App Services replacement (`3.54.1+fts5-20261217`).
 - Rebase the fork to Firefox for iOS 162.1.

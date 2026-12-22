@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 import plistlib
-import shutil
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -37,13 +36,14 @@ class ReleaseIOSTests(unittest.TestCase):
             "Entitlements": {"application-identifier": "PP97C35JA7.*", "get-task-allow": True,
                              "com.apple.developer.team-identifier": "PP97C35JA7"},
         }
-        self.info = {"CFBundleIdentifier": "net.mich431.ffoxfork.dev", "CFBundleVersion": "42",
+        self.info = {"CFBundleDisplayName": "BilbyBrowser", "CFBundleExecutable": "Client",
+                     "CFBundleIdentifier": "net.mich431.bilbybrowser", "CFBundleVersion": "42",
                      "CFBundleShortVersionString": "0.1.0", "UIDeviceFamily": [1, 2]}
         lock = self.root / "firefox-ios/Client.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
         lock.parent.mkdir(parents=True)
         lock.write_text(json.dumps({"pins": [{"identity": "modifiedcopymacro",
                                               "state": {"revision": self.helper.MACRO_REVISION}}]}))
-        self.project = self.root / ".build/personal-device/Client.xcodeproj"
+        self.project = self.root / ".build/release-project/Client.xcodeproj"
         self.project.mkdir(parents=True)
         (self.project.parent / "Info.plist").write_bytes(plistlib.dumps({"ZenPersonalTeam": True}))
         (self.project / "project.pbxproj").write_bytes(plistlib.dumps({"objects": {
@@ -107,7 +107,7 @@ class ReleaseIOSTests(unittest.TestCase):
         self.assertFalse(any(command[0] in ("security", "codesign") for command in self.calls))
         self.assertFalse(any("ProvisioningUpdates" in item or "DeviceRegistration" in item
                              for command in self.calls for item in command))
-        self.prepare.assert_called_once_with("PP97C35JA7", "net.mich431.ffoxfork.dev", configuration="Release")
+        self.prepare.assert_called_once_with("PP97C35JA7", "net.mich431.bilbybrowser", configuration="Release")
         generated_info = plistlib.loads((self.project.parent / "Info.plist").read_bytes())
         self.assertEqual(generated_info["CFBundleVersion"], "42")
         self.assertTrue(generated_info["ZenPersonalTeam"])
@@ -126,7 +126,7 @@ class ReleaseIOSTests(unittest.TestCase):
         self.assertEqual(self.export_options, {
             "method": "debugging", "signingStyle": "manual", "teamID": "PP97C35JA7",
             "signingCertificate": self.identity,
-            "provisioningProfiles": {"net.mich431.ffoxfork.dev": self.profile["UUID"]},
+            "provisioningProfiles": {"net.mich431.bilbybrowser": self.profile["UUID"]},
             "thinning": "<none>", "manageAppVersionAndBuildNumber": False,
         })
         self.assertEqual(sum(command[:2] == ["codesign", "--verify"] for command in self.calls), 2)
@@ -151,7 +151,7 @@ class ReleaseIOSTests(unittest.TestCase):
             self.assertFalse(any(argument.startswith(setting) for argument in archive))
 
     def test_exact_scoped_and_paid_team_wildcard_profiles(self):
-        for app_id in ("PP97C35JA7.*", "PP97C35JA7.net.mich431.*", "PP97C35JA7.net.mich431.ffoxfork.dev"):
+        for app_id in ("PP97C35JA7.*", "PP97C35JA7.net.mich431.*", "PP97C35JA7.net.mich431.bilbybrowser"):
             with self.subTest(app_id=app_id):
                 self.profile["Entitlements"]["application-identifier"] = app_id
                 self.helper.validate_profile(self.profile, self.args(signed=True))
@@ -186,7 +186,7 @@ class ReleaseIOSTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_app_version_bundle_and_device_family_must_match(self):
-        cases = {"CFBundleIdentifier": "wrong.app", "CFBundleVersion": "1",
+        cases = {"CFBundleDisplayName": "Bilby Dev", "CFBundleIdentifier": "wrong.app", "CFBundleVersion": "1",
                  "CFBundleShortVersionString": "99.0.0", "UIDeviceFamily": [1]}
         for key, value in cases.items():
             with self.subTest(key=key):
@@ -248,11 +248,19 @@ class ReleaseIOSTests(unittest.TestCase):
         profile = {key: value for key, value in self.profile.items() if key != "ProvisionedDevices"}
         profile["Entitlements"] = {
             **self.profile["Entitlements"],
-            "application-identifier": "PP97C35JA7.net.mich431.ffoxfork.dev",
+            "application-identifier": "PP97C35JA7.net.mich431.bilbybrowser",
             "get-task-allow": False,
             "beta-reports-active": True,
         }
         return profile
+
+    def test_testflight_rejects_previous_dev_profile_before_archiving(self):
+        self.profile = self.app_store_profile()
+        self.profile["Entitlements"]["application-identifier"] = "PP97C35JA7.net.mich431.ffoxfork.dev"
+        with self.assertRaisesRegex(ValueError, "does not cover this bundle identifier"):
+            self.release(self.args(signed=True, extra=["--method", "app-store-connect"]))
+        self.prepare.assert_not_called()
+        self.assertFalse(any(command[0] == "xcodebuild" for command in self.calls))
 
     def test_app_store_export_writes_internal_only_ipa_and_dsyms(self):
         self.profile = self.app_store_profile()
@@ -266,7 +274,7 @@ class ReleaseIOSTests(unittest.TestCase):
         self.assertEqual(self.export_options, {
             "method": "app-store-connect", "signingStyle": "manual", "teamID": "PP97C35JA7",
             "signingCertificate": self.identity,
-            "provisioningProfiles": {"net.mich431.ffoxfork.dev": self.profile["UUID"]},
+            "provisioningProfiles": {"net.mich431.bilbybrowser": self.profile["UUID"]},
             "manageAppVersionAndBuildNumber": False,
             "destination": "export", "uploadSymbols": True, "testFlightInternalTestingOnly": True,
         })
@@ -352,7 +360,7 @@ class ReleaseIOSTests(unittest.TestCase):
         for get_task_allow in (False, True):
             profile = {**self.profile, "Entitlements": {
                 **self.profile["Entitlements"],
-                "application-identifier": "PP97C35JA7.net.mich431.ffoxfork.dev",
+                "application-identifier": "PP97C35JA7.net.mich431.bilbybrowser",
                 "get-task-allow": get_task_allow,
                 "beta-reports-active": True,
             }}
@@ -405,7 +413,7 @@ class ReleaseIOSTests(unittest.TestCase):
             result = self.command(command, capture)
             if command[0] == "xcodebuild" and "archive" in command:
                 archive = Path(command[command.index("-archivePath") + 1])
-                shutil.rmtree(archive / "dSYMs")
+                (archive / "dSYMs/Client.app.dSYM").rename(archive / "dSYMs/Unrelated.framework.dSYM")
             return result
 
         with self.assertRaises(ValueError):

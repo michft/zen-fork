@@ -1,10 +1,21 @@
-# FFox fork dev
+# BilbyBrowser
 
 Local fork of Firefox for iPhone and iPad with desktop browsing and built-in ad blocking enabled by default.
 See [fork behavior, setup, and validation](docs/iphone-fork.md).
 
 Public source: [michft/zen-fork](https://github.com/michft/zen-fork).
 See [CI, signed releases, and installation limits](docs/github-releases.md).
+
+## Fork development
+
+Run `./scripts/check-fork.sh` after installing the pinned JS dependencies.
+Add `--webkit` on macOS for the Swift WebKit smoke tests.
+[Bilby Dev](docs/command-line-deploy.md) installs alongside the
+[TestFlight Release build](docs/testflight.md) with separate browsing data.
+
+Use the [fork bug form](.github/ISSUE_TEMPLATE/bug-report.md) for GitHub Issues.
+The [project /triage skill](.agents/skills/triage/SKILL.md) checks for duplicates
+and drafts a sanitized issue or comment for approval on this fork.
 
 ## Upstream Firefox for iOS and Focus iOS
 

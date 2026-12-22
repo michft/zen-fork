@@ -12,7 +12,12 @@ automation is removed and disabled in GitHub. CODEOWNERS is `@michft`; issue and
 PR templates address this fork. CI opens no upstream PRs, comments, review requests,
 or tickets and invokes no Mozilla Taskcluster/Bitrise jobs.
 
-Script tests use one Ubuntu runner. Native builds use one standard GitHub-hosted
+Pull requests into `sync-firefox-*` run the fast Python and Node checks on Ubuntu.
+Pull requests into `main`, pushes to `main` and manual CI runs also build the
+unsigned Release archive. The Mac runs the Swift WebKit fixtures first.
+Project generation checks the selected icon assets and rejects unknown or
+duplicate Client script and copy phases. Review new upstream phases before
+updating the allowlist in `scripts/prepare-personal-device.py`. Native builds use one standard GitHub-hosted
 `xcode-27` ARM runner with Xcode 27, a 90-minute timeout, and three-day unsigned
 artifact retention. The runner label is GitHub's public-preview image, not a paid
 larger runner or self-hosted machine. A universal archive supports iPhone and iPad;
@@ -116,7 +121,7 @@ Optional repository/environment variables:
 | Variable | Default |
 | --- | --- |
 | `IOS_TEAM_ID` | `PP97C35JA7` |
-| `IOS_BUNDLE_ID` | `net.mich431.ffoxfork.dev` |
+| `IOS_BUNDLE_ID` | `net.mich431.bilbybrowser` |
 | `IOS_EXPORT_METHOD` | `debugging` |
 
 `debugging` uses an Apple Development identity/profile, registered devices, and
