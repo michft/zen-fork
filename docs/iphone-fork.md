@@ -45,6 +45,13 @@ fetch/XHR player responses, Shorts metadata, and newer player paths. A WebKit
 adaptation of the [uBlock Origin uAssets prefetch rule](https://github.com/uBlockOrigin/uAssets/blob/51237ff7c1dd65a0d6584ad203d306ff384b8599/filters/quick-fixes.txt#L65)
 also filters ads from nested player data in YouTube `resolve_url` fetch responses.
 
+The compiler combines the two `json-prune-fetch-response` rules into one fetch
+wrapper per matching frame. Each rule retains its own domain and URL pattern.
+The wrapper reads a matching response once and removes only the specified JSON
+fields. It leaves other responses intact and never retries a failed request.
+This adapter accepts plain dotted field paths, an empty required-fields argument
+and a slash-delimited URL regex. Other fetch rule forms fail the build.
+
 The existing Ad Blocker toggle also controls this layer. Changing it or the site
 safelist rebuilds scripts before reloading the tab. Safelisted page/frame ancestors
 are excluded. Existing tabs need reloading after installing the updated app.

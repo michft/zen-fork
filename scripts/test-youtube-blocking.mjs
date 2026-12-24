@@ -39,6 +39,9 @@ test('unscoped, unrelated, exception and unsupported rules fail the build', () =
     'youtube.com##.ad',
     '[$path=/other]youtube.com#%#console.log(1)',
     "youtube.com#%#//scriptlet('unknown-scriptlet')",
+    "youtube.com#%#//scriptlet('json-prune-fetch-response', 'items.[].ads', '', '/player/')",
+    "youtube.com#%#//scriptlet('json-prune-fetch-response', 'ads', 'required', '/player/')",
+    "youtube.com#%#//scriptlet('json-prune-fetch-response', 'ads', '', 'method:POST')",
   ]) assert.throws(() => compileYouTubeRules(rule), rule);
 });
 
@@ -50,9 +53,9 @@ test('complete pinned snapshot compiles and leaves unrelated pages untouched', (
 test('compiled YouTube blocker defines each unique scriptlet once', () => {
   const rules = readFileSync(new URL('../firefox-ios/Client/Frontend/UserContent/AdBlocking/youtube-filter-rules.txt', import.meta.url), 'utf8');
   const script = compileYouTubeRules(rules);
-  assert.equal((script.match(/const ffoxScriptlet\d+ = /g) ?? []).length, 6);
+  assert.equal((script.match(/const ffoxScriptlet\d+ = /g) ?? []).length, 5);
   assert.equal((script.match(/function setConstant\(source, args\)/g) ?? []).length, 1);
-  assert.equal((script.match(/function jsonPruneFetchResponse\(source, args\)/g) ?? []).length, 1);
+  assert.equal((script.match(/function installFetchFilter\(/g) ?? []).length, 1);
 });
 
 test('YouTube resolve_url prefetch removes ad fields and preserves video data', async () => {
@@ -72,7 +75,7 @@ test('YouTube resolve_url prefetch removes ad fields and preserves video data', 
   ]) {
     const location = new URL(`https://${host}/watch`);
     const context = {
-      location, Request, Response, URL,
+      location, Request, Response: class extends Response {}, URL,
       fetch: async () => new Response(JSON.stringify(fixture)),
     };
     runInNewContext(`globalThis.window = globalThis; globalThis.Window = class Window {}; ${script}`, context);
@@ -86,4 +89,82 @@ test('YouTube resolve_url prefetch removes ad fields and preserves video data', 
       );
     }
   }
+});
+
+test('one fetch hook per eligible frame keeps player and prefetch rules separate', async () => {
+  const rules = readFileSync(new URL('../firefox-ios/Client/Frontend/UserContent/AdBlocking/youtube-filter-rules.txt', import.meta.url), 'utf8');
+  const script = compileYouTubeRules(rules);
+  const player = { playerAds: [1], adSlots: [2], adPlacements: [3], videoDetails: { title: 'fixture' } };
+  const clean = { videoDetails: player.videoDetails };
+  for (const [host, regular, prefetch] of [
+    ['www.youtube.com', true, true],
+    ['m.youtube.com', true, true],
+    ['music.youtube.com', true, false],
+    ['www.youtube-nocookie.com', false, true],
+    ['youtubekids.com', false, false],
+    ['example.org', false, false],
+  ]) {
+    let calls = 0;
+    const context = {
+      location: new URL('https://' + host + '/watch'), Request, Response: class extends Response {}, URL,
+      fetch: async () => {
+        calls++;
+        return Response.json({
+          ...player, playerResponse: player,
+          endpoint: { watchEndpoint: { unserializedPrefetchData: { playerResponse: player } } },
+        }, { status: 201, headers: { 'x-fixture': 'kept' } });
+      },
+    };
+    runInNewContext(`
+      globalThis.window = globalThis;
+      globalThis.Window = class Window {};
+      globalThis.wraps = 0;
+      globalThis.Proxy = new Proxy(Proxy, {
+        construct(target, args) {
+          if (args[0] === window.fetch) wraps++;
+          return Reflect.construct(target, args);
+        }
+      });
+      ${script}
+    `, context);
+    assert.equal(context.wraps, Number(regular || prefetch), host);
+    for (const path of ['player?key=a', 'playlist?list=b', 'watch?v=c', 'watch?t=1', 'resolve_url?key=d', 'other']) {
+      const url = new URL(path, context.location);
+      const isPrefetch = path.startsWith('resolve_url');
+      const expected = regular && !isPrefetch && path !== 'other' ? clean : player;
+      for (const input of [url.href, url, new Request(url)]) {
+        const response = await context.fetch(input);
+        assert.equal(response.status, 201);
+        assert.equal(response.headers.get('x-fixture'), 'kept');
+        const { endpoint, playerResponse, ...root } = JSON.parse(await response.text());
+        assert.deepEqual(root, expected, url.href);
+        assert.deepEqual(playerResponse, expected, url.href);
+        assert.deepEqual(endpoint.watchEndpoint.unserializedPrefetchData.playerResponse,
+          prefetch && isPrefetch ? clean : player, url.href);
+      }
+    }
+    assert.equal(calls, 18);
+  }
+});
+
+test('fetch keeps unmatched data, non-JSON bodies and network failures intact without retrying', async () => {
+  const script = compileYouTubeRules("youtube.com#%#//scriptlet('json-prune-fetch-response', 'ads', '', '/player/')");
+  const failure = new Error('offline');
+  const responses = [new Response('not JSON'), Response.json({ video: 1 }), Response.json({ ads: [1] })];
+  let calls = 0;
+  const context = {
+    location: new URL('https://www.youtube.com/'), Request, Response, URL,
+    fetch: async () => {
+      const response = responses[calls++];
+      if (!response) throw failure;
+      return response;
+    },
+  };
+  runInNewContext('globalThis.window = globalThis; ' + script, context);
+  assert.equal(await context.fetch('/player'), responses[0]);
+  assert.equal(await responses[0].text(), 'not JSON');
+  assert.equal(await context.fetch('/player'), responses[1]);
+  assert.equal(await context.fetch('/other'), responses[2]);
+  await assert.rejects(context.fetch('/player'), failure);
+  assert.equal(calls, 4);
 });

@@ -96,6 +96,22 @@ launch was refused with `Locked` and is deferred. `deadbeef6` (iPadOS 27.2) is
 services, and the build and a direct install of the universal app both failed.
 Rerun `./scripts/deploy-device.py deadbeef6` after unlocking it.
 
+## Firefox for iOS 162.1 device deployments
+
+All entries use build 1 and `net.mich431.ffoxfork.dev`. Dates and times are Sydney local time.
+
+| Date | Revision | deadbeef7 (iPhone) | deadbeef6 (iPad) |
+| --- | --- | --- | --- |
+| 15 December 2026 | `ee9b2dce` | Installed and launched | Installed. Launch and retry deferred while locked. |
+| 21 December 2026 | `d9c0064a` | Installed. Launch deferred while locked. | Installed. Launch deferred while locked. |
+| 22 December 2026 | `b0703340` (blue icon) | Locked. Previous installation unchanged. | Installed and launched |
+
+The provisioning profile recorded on 15 December expires on 9 November 2027
+at 09:02:03 AEDT. The signing certificate expires earlier, on 15 September 2027.
+The later iPad launch verifies the blue-icon build only. Live YouTube playback
+remains unverified. The [local native PR check](github-releases.md#local-native-pr-check)
+produces an unsigned archive and does not update either device.
+
 ## Scheduled maintenance
 
 T3 Code tasks post into the original rebuild thread:
@@ -129,9 +145,3 @@ T3 Code tasks post into the original rebuild thread:
 Reschedule the reminder when a later deployment changes the earliest signing
 expiry. The scheduled CVE check is not evidence that a security audit has already
 run or that opaque binary dependencies have complete coverage.
-
-## Pending 162.1 device deployment
-
-The Firefox for iOS 162.1 branch updates have not yet been deployed to
-`deadbeef7` or `deadbeef6` as part of this PR; physical device install and
-launch verification remains pending the next device deployment.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Share one YouTube fetch wrapper per matching frame while keeping player and prefetch filters separate.
 - Run PR tests and the JS build on Ubuntu. Move WebKit, native dependency tests and the unsigned universal archive to `./scripts/check-fork.sh --native` on a Mac.
 - Use the blue Firefox developer icon for Bilby Dev on iPhone and iPad, matching Release and TestFlight.
 - Update DOMPurify to 3.5.2 (CVE-2026-155438) and build-only semver to 6.3.2 (CVE-2026-137201).
