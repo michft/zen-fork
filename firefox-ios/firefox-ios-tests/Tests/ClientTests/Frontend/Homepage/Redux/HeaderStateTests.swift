@@ -10,14 +10,17 @@ import XCTest
 @MainActor
 final class HeaderStateTests: XCTestCase {
     private var mockQuickAnswersStore: MockQuickAnswersStore!
+    private var mockFeatureFlags: MockNimbusFeatureFlags!
 
     override func setUp() async throws {
         try await super.setUp()
         mockQuickAnswersStore = MockQuickAnswersStore()
+        mockFeatureFlags = MockNimbusFeatureFlags()
     }
 
     override func tearDown() async throws {
         mockQuickAnswersStore = nil
+        mockFeatureFlags = nil
         try await super.tearDown()
     }
 
@@ -70,6 +73,72 @@ final class HeaderStateTests: XCTestCase {
         XCTAssertFalse(state.showQuickAnswersButton)
     }
 
+    func test_init_storeShouldStartGlow_setsShouldStartQuickAnswersButtonGlowTrue() {
+        mockQuickAnswersStore.shouldStartEntryPointButtonGlow = true
+
+        let state = createSubject()
+
+        XCTAssertTrue(state.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_init_storeShouldNotStartGlow_setsShouldStartQuickAnswersButtonGlowFalse() {
+        mockQuickAnswersStore.shouldStartEntryPointButtonGlow = false
+
+        let state = createSubject()
+
+        XCTAssertFalse(state.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_quickAnswersDidUpdateSettings_shouldStartGlow_setsShouldStartQuickAnswersButtonGlowTrue() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                shouldStartEntryPointButtonGlow: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertTrue(newState.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_quickAnswersDidUpdateSettings_shouldNotStartGlow_setsShouldStartQuickAnswersButtonGlowFalse() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                shouldStartEntryPointButtonGlow: false,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertFalse(newState.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_quickAnswersDidUpdateSettings_withoutGlowValue_setsShouldStartQuickAnswersButtonGlowFalse() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertFalse(newState.shouldStartQuickAnswersButtonGlow)
+    }
+
     func test_quickAnswersDidUpdateSettings_enabled_setsShowQuickAnswersButtonTrue() {
         let initialState = createSubject()
         let reducer = headerReducer()
@@ -118,12 +187,35 @@ final class HeaderStateTests: XCTestCase {
         XCTAssertFalse(newState.showQuickAnswersButton)
     }
 
+    func test_init_foxDashFlagEnabled_setsIsFoxDashEnabledTrue() {
+        mockFeatureFlags.enabledFlags = [.foxDash]
+
+        let state = createSubject()
+
+        XCTAssertTrue(state.isFoxDashEnabled)
+    }
+
+    func test_init_foxDashFlagDisabled_setsIsFoxDashEnabledFalse() {
+        let state = createSubject()
+
+        XCTAssertFalse(state.isFoxDashEnabled)
+    }
+
+    func test_init_foxDashFlagEnabledInPrivateMode_setsIsFoxDashEnabledFalse() {
+        mockFeatureFlags.enabledFlags = [.foxDash]
+
+        let state = createSubject(isPrivate: true)
+
+        XCTAssertFalse(state.isFoxDashEnabled)
+    }
+
     // MARK: - Private
     private func createSubject(isPrivate: Bool = false) -> HeaderState {
         return HeaderState(
             windowUUID: .XCTestDefaultUUID,
             isPrivate: isPrivate,
-            quickAnswersStore: mockQuickAnswersStore
+            quickAnswersStore: mockQuickAnswersStore,
+            featureFlagsProvider: mockFeatureFlags
         )
     }
 

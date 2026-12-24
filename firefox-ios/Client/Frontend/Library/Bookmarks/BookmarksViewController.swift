@@ -17,7 +17,7 @@ final class BookmarksViewController: SiteTableViewController,
                                      UIGestureRecognizerDelegate,
                                      Notifiable,
                                      FeatureFlaggable {
-    struct UX {
+    enum UX {
         static let FolderIconSize = CGSize(width: 24, height: 24)
         static let RowFlashDelay: TimeInterval = 0.4
         static let toastDismissDelay = DispatchTimeInterval.seconds(8)
@@ -33,10 +33,13 @@ final class BookmarksViewController: SiteTableViewController,
     let viewModel: BookmarksPanelViewModelProtocol
     private var logger: Logger
     private let bookmarksTelemetry = BookmarksTelemetry()
+    private lazy var nativeMenuHelper = BookmarksNativeMenuHelper(
+        libraryPanelDelegate: libraryPanelDelegate,
+        bookmarkCoordinatorDelegate: bookmarkCoordinatorDelegate
+    )
     private weak var previousInteractivePopGestureDelegate: (any UIGestureRecognizerDelegate)?
-
-    // MARK: - Search Properties
-    var keyboardState: KeyboardState?
+    override var shouldUsePrivateOverride: Bool { return true }
+    override var tableViewStyle: UITableView.Style { return .libraryPanel }
 
     // MARK: - Search UI (History-style bottom search bar)
     var bottomStackView: BaseAlphaStackView = .build { _ in }
@@ -127,8 +130,8 @@ final class BookmarksViewController: SiteTableViewController,
         return button
     }()
 
-    private lazy var emptyStateView: BookmarksFolderEmptyStateView = .build { emptyStateView in
-        emptyStateView.signInAction = { [weak self] in
+    private lazy var emptyStateView: BookmarksFolderEmptyStateView = .build { [weak self] emptyStateView in
+        emptyStateView.signInAction = {
             self?.bookmarkCoordinatorDelegate?.showSignIn()
         }
     }
@@ -186,11 +189,6 @@ final class BookmarksViewController: SiteTableViewController,
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        KeyboardHelper.defaultHelper.addDelegate(self)
-
-        let tableViewLongPressRecognizer = UILongPressGestureRecognizer(target: self,
-                                                                        action: #selector(didLongPressTableView))
-        tableView.addGestureRecognizer(tableViewLongPressRecognizer)
         tableView.accessibilityIdentifier = AccessibilityIdentifiers.LibraryPanels.BookmarksPanel.tableView
         tableView.allowsSelectionDuringEditing = true
         tableView.dragInteractionEnabled = false
@@ -276,7 +274,8 @@ final class BookmarksViewController: SiteTableViewController,
     }
 
     private func updateParentViewControllerTitle() {
-        if !viewModel.isRootNode, let folderTitle = viewModel.bookmarkFolder?.title {
+        if !viewModel.isRootNode, let folder = viewModel.bookmarkFolder {
+            let folderTitle = LocalizedRootBookmarkFolderStrings[folder.guid] ?? folder.title
             notificationCenter.post(name: .LibraryPanelBookmarkTitleChanged,
                                     withObject: nil,
                                     withUserInfo: ["title": folderTitle])
@@ -455,17 +454,6 @@ final class BookmarksViewController: SiteTableViewController,
 
     // MARK: - Actions
 
-    @objc
-    private func didLongPressTableView(_ longPressGestureRecognizer: UILongPressGestureRecognizer) {
-        let touchPoint = longPressGestureRecognizer.location(in: tableView)
-        guard longPressGestureRecognizer.state == .began,
-              let indexPath = tableView.indexPathForRow(at: touchPoint) else {
-            return
-        }
-
-        presentContextMenu(for: indexPath)
-    }
-
     private func resetSearch() {
         viewModel.resetSearch()
         tableView.reloadData()
@@ -490,30 +478,24 @@ final class BookmarksViewController: SiteTableViewController,
 
         NSLayoutConstraint.activate([
             bottomStackView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            bottomStackView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            bottomStackView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             bottomStackView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ])
 
         bottomStackView.applyTheme(theme: currentTheme())
     }
 
-    func updateLayoutForKeyboard() {
-        guard let keyboardHeight = keyboardState?.intersectionHeightForView(view),
-              keyboardHeight > 0 else {
-            bottomStackView.removeKeyboardSpacer()
-            return
-        }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
 
-        let spacerHeight = keyboardHeight - UIConstants.BottomToolbarHeight
-        bottomStackView.addKeyboardSpacer(spacerHeight: spacerHeight)
+        let bottomInset = bottomStackView.isHidden ? 0 : max(0, tableView.frame.maxY - bottomStackView.frame.minY)
+        tableView.contentInset.bottom = bottomInset
+        tableView.verticalScrollIndicatorInsets.bottom = bottomInset
     }
 
     private func updateBottomSearchBarLayout(isHidden: Bool) {
         bottomStackView.isHidden = isHidden
-
-        let bottomInset = isHidden ? 0 : searchbar.bounds.height
-        tableView.contentInset.bottom = bottomInset
-        tableView.verticalScrollIndicatorInsets.bottom = bottomInset
+        view.setNeedsLayout()
     }
 
     private func setupEmptyStateView() {
@@ -522,8 +504,8 @@ final class BookmarksViewController: SiteTableViewController,
         a11yEmptyStateScrollView.isHidden = true
         NSLayoutConstraint.activate(
             [
-                a11yEmptyStateScrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                a11yEmptyStateScrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                a11yEmptyStateScrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+                a11yEmptyStateScrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
                 a11yEmptyStateScrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
                 a11yEmptyStateScrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
 
@@ -620,15 +602,15 @@ final class BookmarksViewController: SiteTableViewController,
                 let contextButton = createContextButton()
                 contextButton.accessibilityIdentifier = cellA11yId +
                 AccessibilityIdentifiers.LibraryPanels.BookmarksPanel.bookmarksCellDisclosureButton
-                contextButton.addAction(UIAction { [weak self] _ in
-                    guard let indexPath = tableView.indexPath(for: cell) else { return }
-                    self?.presentContextMenu(for: indexPath)
-                }, for: .touchUpInside)
+                contextButton.menu = makeContextMenu(for: cell)
+                contextButton.showsMenuAsPrimaryAction = true
                 viewModel.accessoryView = contextButton
             }
 
             cell.configure(viewModel: viewModel)
-            cell.applyTheme(theme: currentTheme())
+            let theme = currentTheme()
+            cell.applyTheme(theme: theme)
+            cell.applyGroupedBackground(theme: theme, in: tableView)
             if currentTheme().isNova {
                 cell.editingAccessoryView?.tintColor = currentTheme().colors.textSecondary
             }
@@ -636,7 +618,9 @@ final class BookmarksViewController: SiteTableViewController,
         } else {
             if let cell = tableView.dequeueReusableCell(withIdentifier: SeparatorTableViewCell.cellIdentifier,
                                                         for: indexPath) as? SeparatorTableViewCell {
-                cell.applyTheme(theme: currentTheme())
+                let theme = currentTheme()
+                cell.applyTheme(theme: theme)
+                cell.applyGroupedBackground(theme: theme, in: tableView)
                 return cell
             } else {
                 return UITableViewCell()
@@ -693,10 +677,6 @@ final class BookmarksViewController: SiteTableViewController,
 
     override func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
         return 0
-    }
-
-    private func currentTheme() -> Theme {
-        return themeManager.getCurrentTheme(for: windowUUID)
     }
 
     private func applyThemeToSearchBar() {
@@ -790,107 +770,121 @@ final class BookmarksViewController: SiteTableViewController,
             break
         }
     }
-}
 
-// MARK: - LibraryPanelContextMenu
-
-extension BookmarksViewController: LibraryPanelContextMenu {
-    func presentContextMenu(for indexPath: IndexPath) {
-        guard let bookmark = viewModel.displayedBookmarkNodes[safe: indexPath.row] else { return }
-
-        viewModel.getSiteDetails(for: bookmark) { [weak self] site in
-            if let site {
-                self?.presentContextMenu(for: site, with: indexPath, completionHandler: {
-                    return self?.contextMenu(for: site, with: indexPath)
-                })
-            } else if let bookmarkNode = self?.viewModel.displayedBookmarkNodes[safe: indexPath.row],
-                      bookmarkNode.type == .folder,
-                      self?.isCurrentFolderEditable(at: indexPath) ?? false {
-                self?.presentContextMenu(for: bookmarkNode, indexPath: indexPath)
-            }
-        }
+    func tableView(
+        _ tableView: UITableView,
+        previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration
+    ) -> UITargetedPreview? {
+        guard let indexPath = configuration.identifier as? IndexPath else { return nil }
+        return targetedPreview(for: indexPath)
     }
 
-    func presentContextMenu(for site: Site,
-                            with indexPath: IndexPath,
-                            completionHandler: @escaping () -> PhotonActionSheet?) {
-        guard let contextMenu = completionHandler() else {
-            return
-        }
-
-        present(contextMenu, animated: true, completion: nil)
+    func tableView(
+        _ tableView: UITableView,
+        previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration
+    ) -> UITargetedPreview? {
+        guard let indexPath = configuration.identifier as? IndexPath else { return nil }
+        return targetedPreview(for: indexPath)
     }
 
-    private func presentContextMenu(for folder: FxBookmarkNode, indexPath: IndexPath) {
-        let actions: [PhotonRowActions] = getFolderContextMenuActions(for: folder, indexPath: indexPath)
-        let viewModel = PhotonActionSheetViewModel(actions: [actions],
-                                                   bookmarkFolderTitle: folder.title,
-                                                   modalStyle: .overFullScreen)
+    private func targetedPreview(for indexPath: IndexPath) -> UITargetedPreview? {
+        guard let cell = tableView.cellForRow(at: indexPath) else { return nil }
 
-        let contextMenu = PhotonActionSheet(viewModel: viewModel, windowUUID: windowUUID)
-        contextMenu.modalTransitionStyle = .crossDissolve
-
-        let generator = UIImpactFeedbackGenerator(style: .heavy)
-        generator.impactOccurred()
-
-        present(contextMenu, animated: true, completion: nil)
+        let parameters = UIPreviewParameters()
+        parameters.shadowPath = UIBezierPath()
+        return UITargetedPreview(view: cell, parameters: parameters)
     }
 
-    private func getFolderContextMenuActions(for folder: FxBookmarkNode, indexPath: IndexPath) -> [PhotonRowActions] {
-        let editAction = SingleActionViewModel(title: .Bookmarks.Menu.EditFolder,
-                                               iconString: StandardImageIdentifiers.Large.edit,
-                                               tapHandler: { _ in
-            guard let parentFolder = self.viewModel.bookmarkFolder else {return}
-            self.bookmarkCoordinatorDelegate?.showBookmarkDetail(for: folder, folder: parentFolder)
-        }).items
+    func tableView(_ tableView: UITableView,
+                   contextMenuConfigurationForRowAt indexPath: IndexPath,
+                   point: CGPoint) -> UIContextMenuConfiguration? {
+        guard let bookmarkNode = viewModel.displayedBookmarkNodes[safe: indexPath.row],
+              bookmarkNode is BookmarkItemData || (bookmarkNode.type == .folder && isCurrentFolderEditable(at: indexPath)),
+              let cell = tableView.cellForRow(at: indexPath)
+        else { return nil }
 
-        let removeAction = SingleActionViewModel(title: String.Bookmarks.Menu.DeleteFolder,
-                                                 iconString: StandardImageIdentifiers.Large.delete,
-                                                 tapHandler: { _ in
-            self.deleteBookmarkNodeAtIndexPath(indexPath)
-        }).items
-
-        return [editAction, removeAction]
+        let menu = makeContextMenu(for: cell)
+        return UIContextMenuConfiguration(identifier: indexPath as NSCopying, previewProvider: nil) { _ in menu }
     }
 
-    func getContextMenuActions(for site: Site, with indexPath: IndexPath) -> [PhotonRowActions]? {
-        guard let defaultActions = getDefaultContextMenuActions(for: site, libraryPanelDelegate: libraryPanelDelegate) else {
-            return nil
-        }
-
-        var actions: [PhotonRowActions] = defaultActions
-
-        let editBookmark = SingleActionViewModel(title: .Bookmarks.Menu.EditBookmark,
-                                                 iconString: StandardImageIdentifiers.Large.edit,
-                                                 tapHandler: { _ in
-            guard let bookmarkNode = self.viewModel.displayedBookmarkNodes[safe: indexPath.row],
-                  let bookmarkFolder = self.viewModel.bookmarkFolder else {
+    private func makeContextMenu(for cell: UITableViewCell) -> UIMenu {
+        let deferredElement = UIDeferredMenuElement.uncached { [weak self, weak cell] completion in
+            guard let self,
+                  let cell,
+                  let indexPath = self.tableView.indexPath(for: cell),
+                  let bookmarkNode = self.viewModel.displayedBookmarkNodes[safe: indexPath.row]
+            else {
+                completion([])
                 return
             }
-            self.bookmarkCoordinatorDelegate?.showBookmarkDetail(for: bookmarkNode, folder: bookmarkFolder)
-        }).items
-        actions.append(editBookmark)
 
-        let pinTopSiteAction = viewModel.createPinUnpinAction(
-            for: site,
-            isPinned: site.isPinnedSite
-        ) { [weak self] message in
+            let onDelete: () -> Void = { [weak self] in self?.deleteBookmarkNodeAtIndexPath(indexPath) }
+
+            if bookmarkNode.type == .folder {
+                let menu = self.nativeMenuHelper.folderMenu(
+                    onEdit: { [weak self] in self?.editFolder(bookmarkNode) },
+                    onDelete: onDelete
+                )
+                completion(menu.children)
+                return
+            }
+
+            self.viewModel.getSiteDetails(for: bookmarkNode) { [weak self] site in
+                guard let self, let site else { return completion([]) }
+
+                let menu = self.nativeMenuHelper.menu(
+                    for: site,
+                    sourceView: cell,
+                    onEdit: { [weak self] in self?.editBookmark(bookmarkNode) },
+                    onPin: { [weak self] in self?.pinUnpinSite(site) },
+                    onRemove: { [weak self] in
+                        onDelete()
+                        self?.bookmarksTelemetry.deleteBookmark(eventLabel: .bookmarksPanel)
+                    }
+                )
+                completion(menu?.children ?? [])
+            }
+        }
+        return UIMenu(children: [deferredElement])
+    }
+
+    private func editBookmark(_ bookmarkNode: FxBookmarkNode) {
+        guard let bookmarkFolder = viewModel.bookmarkFolder else { return }
+
+        Task { @MainActor in
+            let folder = await parentFolder(of: bookmarkNode, whenDisplaying: bookmarkFolder)
+            bookmarkCoordinatorDelegate?.showBookmarkDetail(for: bookmarkNode, folder: folder)
+        }
+    }
+
+    private func editFolder(_ folder: FxBookmarkNode) {
+        guard let parentFolder = viewModel.bookmarkFolder else { return }
+        bookmarkCoordinatorDelegate?.showBookmarkDetail(for: folder, folder: parentFolder)
+    }
+
+    private func pinUnpinSite(_ site: Site) {
+        viewModel.pinUnpinSite(site, isPinned: site.isPinnedSite) { [weak self] message in
             self?.libraryPanelDelegate?.showToast(message: message)
         }
-        actions.append(pinTopSiteAction)
+    }
 
-        let removeAction = SingleActionViewModel(title: .RemoveBookmarkContextMenuTitle,
-                                                 iconString: StandardImageIdentifiers.Large.bookmarkSlash,
-                                                 tapHandler: { _ in
-            self.deleteBookmarkNodeAtIndexPath(indexPath)
-            self.bookmarksTelemetry.deleteBookmark(eventLabel: .bookmarksPanel)
-        }).items
-        actions.append(removeAction)
-
-        let cell = tableView.cellForRow(at: indexPath)
-        actions.append(getShareAction(site: site, sourceView: cell ?? self.view, delegate: bookmarkCoordinatorDelegate))
-
-        return actions
+    /// The folder the detail view should edit `node` in. Search reaches bookmarks outside the folder
+    /// the panel is showing, and the detail view saves into whichever folder it is handed, so a hit
+    /// from elsewhere needs its own parent, not the displayed one.
+    func parentFolder(of node: FxBookmarkNode, whenDisplaying displayedFolder: FxBookmarkNode) async -> FxBookmarkNode {
+        guard let parentGUID = node.parentGUID, parentGUID != displayedFolder.guid else {
+            return displayedFolder
+        }
+        return await withCheckedContinuation { continuation in
+            bookmarksHandler.getBookmarksTree(rootGUID: parentGUID, recursive: false) { result in
+                switch result {
+                case .success(let data):
+                    continuation.resume(returning: (data as? BookmarkFolderData) ?? displayedFolder)
+                case .failure:
+                    continuation.resume(returning: displayedFolder)
+                }
+            }
+        }
     }
 }
 
@@ -999,27 +993,4 @@ extension BookmarksViewController: UISearchBarDelegate {
     private func handleEmptySearch() {
         resetSearch()
     }
-}
-
-// MARK: - KeyboardHelperDelegate
-extension BookmarksViewController: KeyboardHelperDelegate {
-    func keyboardHelper(_ keyboardHelper: KeyboardHelper, keyboardWillShowWithState state: KeyboardState) {
-        keyboardState = state
-        updateLayoutForKeyboard()
-        UIView.animate(
-            withDuration: state.animationDuration,
-            delay: 0,
-            options: [UIView.AnimationOptions(rawValue: UInt(state.animationCurve.rawValue << 16))],
-            animations: {
-                self.bottomStackView.layoutIfNeeded()
-            })
-    }
-
-    func keyboardHelper(_ keyboardHelper: KeyboardHelper, keyboardWillHideWithState state: KeyboardState) {
-        keyboardState = nil
-        updateLayoutForKeyboard()
-    }
-
-    func keyboardHelper(_ keyboardHelper: KeyboardHelper, keyboardDidShowWithState state: KeyboardState) {}
-    func keyboardHelper(_ keyboardHelper: KeyboardHelper, keyboardDidHideWithState state: KeyboardState) {}
 }

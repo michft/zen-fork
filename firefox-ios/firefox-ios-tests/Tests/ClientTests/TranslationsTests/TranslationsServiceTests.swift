@@ -19,7 +19,7 @@ final class TranslationsServiceTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
 
-        mockProfile = MockProfile()
+        mockProfile = makeProfile()
         mockLogger = MockLogger()
         mockTabManager = MockTabManager()
         mockWindowManager = MockWindowManager(
@@ -227,9 +227,13 @@ final class TranslationsServiceTests: XCTestCase {
         _ = try await webView.callAsyncJavaScript(
             """
             window.translationInjected = false;
-            window.__firefox__ = { Translations: { startTranslations(args) {
-                window.translationArguments = args;
-            } } };
+            window.__firefox__ = { Translations: {
+                documentId() { return "doc-1"; },
+                startTranslations(args) {
+                    window.translationArguments = args;
+                    return true;
+                }
+            } };
             """,
             contentWorld: .defaultClient
         )
@@ -248,7 +252,7 @@ final class TranslationsServiceTests: XCTestCase {
             "return window.translationInjected",
             contentWorld: .defaultClient
         ) as? Bool
-        XCTAssertEqual(arguments, ["from": sourceLanguage, "to": targetLanguage])
+        XCTAssertEqual(arguments, ["from": sourceLanguage, "to": targetLanguage, "expectedDocumentId": "doc-1"])
         XCTAssertEqual(injected, false)
     }
 

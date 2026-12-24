@@ -17,21 +17,27 @@ enum FeatureFlagID: String, CaseIterable {
     case adsClient
     case aiKillSwitch
     case backgroundAudio
-    case badCertDomainErrorPage
     case bookmarksSearchFeature
+    case browserDataExport
+    case browserDataImport
     case cellularDataRestrictedErrorPage
+    case checkForReinstalls
+    case configurationProfile
     case customReaderModeScheme
+    case customWallpapers
     case deeplinkOptimizationRefactor
     case downloadLiveActivities
     case firefoxJpGuideDefaultSite
     case firefoxSuggestFeature
+    case foxDash
     case googleLens
+    case googleLensSearchInterstitial
     case hntSponsoredShortcuts
     case homepageAddShortcutTile
     case homepageBookmarksSectionDefault
     case homepageJumpBackinSectionDefault
     case homepagePinnedHeader
-    case homepageSearchBar
+    case homepageAnimatedCenterSearchBar
     case homepageStoryCategories
     case homepageTrackerBlockerModule
     case hostedSummarizer
@@ -39,17 +45,24 @@ enum FeatureFlagID: String, CaseIterable {
     case hostedSummarizerToolbarEntrypoint
     case httpsUpgrade
     case improvedAppStoreReviewTriggerFeature
+    case mergeWindows
     case microsurvey
     case modernOnboardingUI
+    case multiDayOnboarding
     case nativeErrorPage
     case newBookmarkFolderTree
     case novaDesign
-    case noInternetConnectionErrorPage
+    case novaPrivateThemeOverride
     case privacyDashboard
     case quickAnswers
+    case quickAnswersOptInRedesign
+    case quickAnswersFollowUp
+    case quickAnswersReturnToAnswer
     case recentSearches
     case relayIntegration
     case reportBrokenSite
+    case searchConfigV3
+    case searchTermInAddressBar
     case sentFromFirefox
     case sentFromFirefoxTreatmentA
     case shouldUseBrandRefreshConfiguration
@@ -58,18 +71,27 @@ enum FeatureFlagID: String, CaseIterable {
     case summarizerAppAttestAuth
     case summarizerLanguageExpansion
     case summarizerPermissiveGuardrails
+    case syncStringUpdates
+    case tabGroups
     case tabScrollRefactorFeature
     case tabTrayiPadUIExperiments
+    case tabTrayScreenshotButtonStyle
     case tabTrayTranslucency
     case tabTrayUIExperiments
     case tosFeature
     case touFeature
+    case touNotificationRedesign
     case translation
     case translationLanguagePicker
     case trendingSearches
     case unifiedSearch
     case videoIntroOnboarding
     case vpnFeature
+    case vpnLeakGuardToast
+    case vpnOnboardingSheet
+    case vpnReconnectAtLaunch
+    case vpnStatusPill
+    case wallpaperEngagementSheet
     case waybackMachine
     case webViewDocumentFetchRefactor
 
@@ -90,6 +112,7 @@ enum FeatureFlagID: String, CaseIterable {
         case .sentFromFirefox: return FlagKeys.SentFromFirefox
         case .startAtHome: return FlagKeys.StartAtHome
         case .quickAnswers: return PrefsKeys.Settings.quickAnswersFeature
+        case .vpnFeature: return PrefsKeys.Settings.vpnFeature
         default: return nil
         }
     }
@@ -107,35 +130,50 @@ enum FeatureFlagID: String, CaseIterable {
                 .adsClient,
                 .aiKillSwitch,
                 .backgroundAudio,
-                .badCertDomainErrorPage,
                 .bookmarksSearchFeature,
+                .browserDataExport,
+                .browserDataImport,
+                .checkForReinstalls,
+                .configurationProfile,
                 .customReaderModeScheme,
+                .customWallpapers,
                 .deeplinkOptimizationRefactor,
                 .downloadLiveActivities,
+                .foxDash,
                 .googleLens,
+                .googleLensSearchInterstitial,
                 .homepageAddShortcutTile,
                 .homepagePinnedHeader,
-                .homepageSearchBar,
+                .homepageAnimatedCenterSearchBar,
                 .homepageStoryCategories,
                 .homepageTrackerBlockerModule,
                 .hostedSummarizer,
                 .httpsUpgrade,
                 .improvedAppStoreReviewTriggerFeature,
+                .mergeWindows,
                 .microsurvey,
+                .multiDayOnboarding,
                 .nativeErrorPage,
                 .newBookmarkFolderTree,
-                .novaDesign,
-                .noInternetConnectionErrorPage,
+                .novaPrivateThemeOverride,
                 .privacyDashboard,
                 .quickAnswers,
+                .quickAnswersOptInRedesign,
+                .quickAnswersFollowUp,
+                .quickAnswersReturnToAnswer,
                 .recentSearches,
                 .relayIntegration,
                 .reportBrokenSite,
+                .searchConfigV3,
+                .searchTermInAddressBar,
                 .sentFromFirefox,
                 .summarizerAppAttestAuth,
                 .summarizerLanguageExpansion,
                 .summarizerPermissiveGuardrails,
+                .syncStringUpdates,
+                .tabGroups,
                 .tabScrollRefactorFeature,
+                .tabTrayScreenshotButtonStyle,
                 .tabTrayUIExperiments,
                 .touFeature,
                 .translation,
@@ -143,6 +181,10 @@ enum FeatureFlagID: String, CaseIterable {
                 .trendingSearches,
                 .unifiedSearch,
                 .vpnFeature,
+                .vpnLeakGuardToast,
+                .vpnOnboardingSheet,
+                .vpnReconnectAtLaunch,
+                .vpnStatusPill,
                 .waybackMachine,
                 .webViewDocumentFetchRefactor:
             return rawValue + PrefsKeys.FeatureFlags.DebugSuffixKey

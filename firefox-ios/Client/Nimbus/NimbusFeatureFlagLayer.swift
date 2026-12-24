@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Common
 import Foundation
 import Shared
 
@@ -12,14 +13,20 @@ protocol NimbusFeatureFlagLayerProviding: Sendable {
 
 final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
     private let nimbus: FxNimbus
+    private let isPersonalTeamBuild: Bool
 
-    init(nimbus: FxNimbus = FxNimbus.shared) {
+    init(nimbus: FxNimbus = FxNimbus.shared, isPersonalTeamBuild: Bool = AppInfo.isPersonalTeamBuild) {
         self.nimbus = nimbus
+        self.isPersonalTeamBuild = isPersonalTeamBuild
     }
 
     // MARK: - Public methods
     // swiftlint:disable:next function_body_length
     public func checkNimbusConfigFor(_ featureID: FeatureFlagID, with prefs: Prefs) -> Bool {
+        if isPersonalTeamBuild, isDisabledForPersonalTeam(featureID) {
+            return false
+        }
+
         // Always override Nimbus defaults if we're toggling things in the debug menu
         #if MOZ_CHANNEL_beta || MOZ_CHANNEL_developer
         if let debugKey = featureID.debugKey,
@@ -60,17 +67,29 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         case .backgroundAudio:
             return checkBackgroundAudioFeature()
 
-        case .badCertDomainErrorPage:
-            return checkBadCertDomainErrorPageFeature()
-
         case .bookmarksSearchFeature:
             return checkBookmarksSearchFeature()
+
+        case .browserDataExport:
+            return nimbus.features.browserDataTransferFeature.value().exportEnabled
+
+        case .browserDataImport:
+            return nimbus.features.browserDataTransferFeature.value().importEnabled
 
         case .cellularDataRestrictedErrorPage:
             return checkCellularDataRestrictedErrorPageFeature()
 
+        case .checkForReinstalls:
+            return checkForReinstallsFeature()
+
+        case .configurationProfile:
+            return checkConfigurationProfileFeature()
+
         case .customReaderModeScheme:
             return checkCustomReaderModeSchemeFeature()
+
+        case .customWallpapers:
+            return checkCustomWallpapersFeature()
 
         case .deeplinkOptimizationRefactor:
             return checkDeeplinkOptimizationRefactorFeature()
@@ -84,8 +103,14 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         case .firefoxSuggestFeature:
             return checkFirefoxSuggestFeature()
 
+        case .foxDash:
+            return checkFoxDashFeature()
+
         case .googleLens:
             return checkGoogleLensFeature()
+
+        case .googleLensSearchInterstitial:
+            return checkGoogleLensSearchInterstitialFeature()
 
         case .homepageAddShortcutTile:
             return checkHomepageAddShortcutTile()
@@ -99,8 +124,8 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         case .homepagePinnedHeader:
             return checkHomepagePinnedHeaderFeature()
 
-        case .homepageSearchBar:
-            return checkHomepageSearchBarFeature()
+        case .homepageAnimatedCenterSearchBar:
+            return checkHomepageAnimatedCenterSearchBarFeature()
 
         case .homepageStoryCategories:
             return checkHomepageStoriesCaterogiesFeature()
@@ -122,12 +147,17 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         case .improvedAppStoreReviewTriggerFeature:
             return checkImprovedAppStoreReviewTriggerFeature()
 
+        case .mergeWindows:
+            return checkMergeWindowsFeature()
+
         case .microsurvey:
             return checkMicrosurveyFeature()
 
         case .modernOnboardingUI:
             return checkMondernOnboardingUIFeature()
 
+        case .multiDayOnboarding:
+            return checkMultiDayOnboardingFeature()
         case .nativeErrorPage:
             return checkNativeErrorPageFeature()
 
@@ -137,14 +167,23 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         case .novaDesign:
             return checkNovaDesignFeature()
 
-        case .noInternetConnectionErrorPage:
-            return checkNICErrorPageFeature()
+        case .novaPrivateThemeOverride:
+            return checkNovaPrivateThemeOverrideFeature()
 
         case .privacyDashboard:
             return checkPrivacyDashboardFeature()
 
         case .quickAnswers:
             return checkQuickAnswersFeature()
+
+        case .quickAnswersOptInRedesign:
+            return checkQuickAnswersOptInRedesignFeature()
+
+        case .quickAnswersFollowUp:
+            return checkQuickAnswersFollowUpFeature()
+
+        case .quickAnswersReturnToAnswer:
+            return checkQuickAnswersReturnToAnswerFeature()
 
         case .recentSearches:
             return checkRecentSearchesFeature()
@@ -154,6 +193,12 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
         case .reportBrokenSite:
             return checkReportBrokenSiteFeature()
+
+        case .searchConfigV3:
+            return checkSearchConfigV3Feature()
+
+        case .searchTermInAddressBar:
+            return checkSearchTermInAddressBarFeature()
 
         case .sentFromFirefox:
             return checkSentFromFirefoxFeature()
@@ -179,11 +224,20 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         case .summarizerPermissiveGuardrails:
             return checkSummarizerPermissiveGuardrailsFeature()
 
+        case .syncStringUpdates:
+            return checkSyncStringUpdatesFeature()
+
+        case .tabGroups:
+            return checkTabGroupsFeature()
+
         case .tabScrollRefactorFeature:
             return checkTabScrollRefactorFeature()
 
         case .tabTrayiPadUIExperiments:
             return checkTabTrayiPadUIExperiments()
+
+        case .tabTrayScreenshotButtonStyle:
+            return checkTabTrayScreenshotButtonStyleFeature()
 
         case .tabTrayTranslucency:
             return checkTabTrayTranslucencyFeature()
@@ -196,6 +250,9 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
         case .touFeature:
             return checkTouFeature()
+
+        case .touNotificationRedesign:
+            return checkTouNotificationRedesign()
 
         case .translation:
             return checkTranslationFeature()
@@ -214,6 +271,21 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
         case .vpnFeature:
             return checkVPNFeature()
+
+        case .vpnLeakGuardToast:
+            return checkVPNLeakGuardToastFeature()
+
+        case .vpnOnboardingSheet:
+            return checkVPNOnboardingSheetFeature()
+
+        case .vpnReconnectAtLaunch:
+            return checkVPNReconnectAtLaunchFeature()
+
+        case .vpnStatusPill:
+            return checkVPNStatusPillFeature()
+
+        case .wallpaperEngagementSheet:
+            return checkWallpaperEngagementSheetFeature()
 
         case .waybackMachine:
             return checkWaybackMachineFeature()
@@ -255,12 +327,16 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         return nimbus.features.homepageRedesignFeature.value().pinnedHeaderEnabled
     }
 
-    private func checkHomepageSearchBarFeature() -> Bool {
-        return nimbus.features.homepageRedesignFeature.value().searchBar
+    private func checkHomepageAnimatedCenterSearchBarFeature() -> Bool {
+        return nimbus.features.homepageRedesignFeature.value().animatedCenterSearchBar
     }
 
     private func checkHomepageStoriesCaterogiesFeature() -> Bool {
         return nimbus.features.homepageRedesignFeature.value().categoriesEnabled
+    }
+
+    private func checkTabGroupsFeature() -> Bool {
+        return nimbus.features.tabGroupsFeature.value().enabled
     }
 
     private func checkTabScrollRefactorFeature() -> Bool {
@@ -270,6 +346,10 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
     private func checkTabTrayiPadUIExperiments() -> Bool {
         let config = nimbus.features.tabTrayUiExperiments.value()
         return config.iPadUpdateEnabled
+    }
+
+    private func checkTabTrayScreenshotButtonStyleFeature() -> Bool {
+        return nimbus.features.toolbarRefactorFeature.value().tabTrayButtonType == .screenshot
     }
 
     private func checkTabTrayTranslucencyFeature() -> Bool {
@@ -287,6 +367,10 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         return config.unifiedSearch
     }
 
+    private func checkSearchTermInAddressBarFeature() -> Bool {
+        return nimbus.features.toolbarRefactorFeature.value().searchTermInAddressBar
+    }
+
     private func checkRelayIntegration() -> Bool {
         return nimbus.features.relayIntegrationFeature.value().enabled
     }
@@ -300,7 +384,15 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         return nimbus.features.touFeature.value().status
     }
 
+    private func checkTouNotificationRedesign() -> Bool {
+        let config = nimbus.features.touFeature.value()
+        return config.enableNotificationRedesign
+    }
+
     private func checkTranslationFeature() -> Bool {
+        // This guard should be kept when removing the feature flag since translations are not
+        // eligible on older iOS versions due to Bergamot using WASM SIMD instructions.
+        guard #available(iOS 16.4, *) else { return false }
         return nimbus.features.translationsFeature.value().enabled
     }
 
@@ -314,6 +406,18 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
     private func checkQuickAnswersFeature() -> Bool {
         return nimbus.features.quickAnswersFeature.value().enabled
+    }
+
+    private func checkQuickAnswersOptInRedesignFeature() -> Bool {
+        return nimbus.features.quickAnswersFeature.value().optInRedesign
+    }
+
+    private func checkQuickAnswersFollowUpFeature() -> Bool {
+        return nimbus.features.quickAnswersFeature.value().followUpEnabled
+    }
+
+    private func checkQuickAnswersReturnToAnswerFeature() -> Bool {
+        return nimbus.features.quickAnswersFeature.value().returnToAnswerEnabled
     }
 
     private func checkStartAtHomeFeature(for featureID: FeatureFlagID) -> StartAtHome {
@@ -350,6 +454,10 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         return nimbus.features.firefoxJpGuideDefaultSite.value().enabled
     }
 
+    private func checkFoxDashFeature() -> Bool {
+        return nimbus.features.foxDashFeature.value().enabled
+    }
+
     private func checkFirefoxSuggestFeature() -> Bool {
         let config = nimbus.features.firefoxSuggestFeature.value()
 
@@ -358,6 +466,10 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
     private func checkGoogleLensFeature() -> Bool {
         return nimbus.features.googleLensFeature.value().enabled
+    }
+
+    private func checkGoogleLensSearchInterstitialFeature() -> Bool {
+        return nimbus.features.googleLensFeature.value().searchInterstitialEnabled
     }
 
     private func checkMicrosurveyFeature() -> Bool {
@@ -370,16 +482,12 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         return nimbus.features.nativeErrorPageFeature.value().enabled
     }
 
-    private func checkNICErrorPageFeature() -> Bool {
-        return nimbus.features.nativeErrorPageFeature.value().noInternetConnectionError
-    }
-
-    private func checkBadCertDomainErrorPageFeature() -> Bool {
-        return nimbus.features.nativeErrorPageFeature.value().badCertDomainErrorPage
-    }
-
     private func checkImprovedAppStoreReviewTriggerFeature() -> Bool {
         return nimbus.features.improvedAppStoreReviewTriggerFeature.value().enabled
+    }
+
+    private func checkForReinstallsFeature() -> Bool {
+        return nimbus.features.checkForReinstallsFeature.value().enabled
     }
 
     // MARK: - Summarizer Feature
@@ -414,6 +522,10 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         return nimbus.features.summarizerPermissiveGuardrailsFeature.value().enabled
     }
 
+    private func checkSyncStringUpdatesFeature() -> Bool {
+        return nimbus.features.syncStringUpdatesFeature.value().enabled
+    }
+
     private func checkMondernOnboardingUIFeature() -> Bool {
         return nimbus.features.onboardingFrameworkFeature.value().enableModernUi
     }
@@ -432,6 +544,10 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
     private func checkNovaDesignFeature() -> Bool {
         return nimbus.features.novaDesignFeature.value().enabled
+    }
+
+    private func checkNovaPrivateThemeOverrideFeature() -> Bool {
+        return nimbus.features.novaDesignFeature.value().privateThemeOverride
     }
 
     private func checkAiKillSwitchFeature() -> Bool {
@@ -496,8 +612,51 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
         return nimbus.features.webViewDocumentFetchRefactorFeature.value().enabled
     }
 
+    private func checkMergeWindowsFeature() -> Bool {
+        return nimbus.features.mergeWindowsFeature.value().enabled
+    }
+
+    private func isDisabledForPersonalTeam(_ featureID: FeatureFlagID) -> Bool {
+        switch featureID {
+        case .browserDataExport,
+             .browserDataImport,
+             .vpnFeature,
+             .vpnLeakGuardToast,
+             .vpnOnboardingSheet,
+             .vpnReconnectAtLaunch,
+             .vpnStatusPill:
+            return true
+        default:
+            return false
+        }
+    }
+
     private func checkVPNFeature() -> Bool {
         return nimbus.features.vpnFeature.value().enabled
+    }
+
+    private func checkVPNLeakGuardToastFeature() -> Bool {
+        return nimbus.features.vpnFeature.value().leakGuardToast
+    }
+
+    private func checkVPNOnboardingSheetFeature() -> Bool {
+        return nimbus.features.vpnFeature.value().onboardingSheet
+    }
+
+    private func checkVPNReconnectAtLaunchFeature() -> Bool {
+        return nimbus.features.vpnFeature.value().reconnectAtLaunch
+    }
+
+    private func checkVPNStatusPillFeature() -> Bool {
+        return nimbus.features.vpnFeature.value().statusPill
+    }
+
+    private func checkWallpaperEngagementSheetFeature() -> Bool {
+        return nimbus.features.wallpaperEngagementSheetFeature.value().enabled
+    }
+
+    private func checkCustomWallpapersFeature() -> Bool {
+        return nimbus.features.wallpapersImprovementsFeature.value().customWallpapersEnabled
     }
 
     private func checkPrivacyDashboardFeature() -> Bool {
@@ -506,5 +665,17 @@ final class NimbusFeatureFlagLayer: NimbusFeatureFlagLayerProviding, Sendable {
 
     private func checkCellularDataRestrictedErrorPageFeature() -> Bool {
         return nimbus.features.cellularDataRestrictedErrorPageFeature.value().enabled
+    }
+
+    private func checkConfigurationProfileFeature() -> Bool {
+        return nimbus.features.configurationProfileFeature.value().enabled
+    }
+
+    private func checkMultiDayOnboardingFeature() -> Bool {
+        return nimbus.features.multiDayOnboardingFeature.value().useMultiDayOnboarding
+    }
+
+    private func checkSearchConfigV3Feature() -> Bool {
+        return nimbus.features.searchConfigV3Feature.value().enabled
     }
 }

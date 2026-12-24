@@ -1,7 +1,7 @@
-# FFox fork dev for iPhone and iPad
+# BilbyBrowser for iPhone and iPad
 
 This is a local source fork of [Firefox iOS](https://github.com/mozilla-mobile/firefox-ios),
-based on upstream commit `0ce12e0c`. It uses the existing native Swift application and
+based on upstream Firefox iOS 162.1 (`336c73ae`). It uses the native Swift application and
 WebKit engine. It does not port desktop Gecko or Firefox desktop extensions to iOS.
 
 The Client target is universal (`TARGETED_DEVICE_FAMILY = 1,2`), supporting iOS
@@ -41,8 +41,16 @@ The fork now also bundles 25 YouTube page rules from AdGuard Filters revision
 `11f2af14f6c0ce87b209264540c3818ff7a214a0`, compiled with AdGuard Scriptlets 2.5.1
 and AGTree 4.2.1. These execute in the page world at document start, before YouTube
 scripts, on the matching YouTube domains. They filter initial player properties,
-fetch/XHR player responses, Shorts metadata, and newer player paths. They do not
-install the uBlock extension or implement every desktop blocking capability.
+fetch/XHR player responses, Shorts metadata, and newer player paths. A WebKit
+adaptation of the [uBlock Origin uAssets prefetch rule](https://github.com/uBlockOrigin/uAssets/blob/51237ff7c1dd65a0d6584ad203d306ff384b8599/filters/quick-fixes.txt#L65)
+also filters ads from nested player data in YouTube `resolve_url` fetch responses.
+
+The compiler combines the two `json-prune-fetch-response` rules into one fetch
+wrapper per matching frame. Each rule retains its own domain and URL pattern.
+The wrapper reads a matching response once and removes only the specified JSON
+fields. It leaves other responses intact and never retries a failed request.
+This adapter accepts plain dotted field paths, an empty required-fields argument
+and a slash-delimited URL regex. Other fetch rule forms fail the build.
 
 The existing Ad Blocker toggle also controls this layer. Changing it or the site
 safelist rebuilds scripts before reloading the tab. Safelisted page/frame ancestors
@@ -56,7 +64,7 @@ and revision, regenerate, then rerun the checks below and real YouTube playback.
 This layer does not download and execute remote JavaScript. Filter improvements
 currently require rebuilding the app.
 
-The adapter supports only the checked-in YouTube JavaScript/scriptlet rules, with
+The adapter supports the checked-in YouTube JavaScript and scriptlet rules, with
 domain scope and the existing `/tv` path rule. Firefox-only and obsolete Safari
 compatibility variants were excluded. Unsupported rule types fail generation.
 Network and HTML response-rewrite filters are not implemented by this adapter.
@@ -66,13 +74,7 @@ and reloading remains available. Ads inside the separate YouTube app are unaffec
 ### YouTube validation
 
 ```bash
-node --test scripts/test-youtube-blocking.mjs
-xcrun swiftc -O -module-cache-path /tmp/ffox-swift-module-cache \
-  -framework Cocoa -framework WebKit scripts/check-youtube-blocking.swift \
-  -o /tmp/ffox-youtube-check
-/tmp/ffox-youtube-check
-/tmp/ffox-youtube-check --disabled
-/tmp/ffox-youtube-check --unrelated
+./scripts/check-fork.sh --webkit
 ```
 
 All three WebKit cases and the three generator checks passed on 2026-09-21.
@@ -89,8 +91,8 @@ were added but have not been run. Real YouTube replay confirmation is pending.
 
 ## Setup and installation status
 
-The development app is named **FFox fork dev**. Device build preparation uses an
-isolated generated project; the upstream project's signing settings remain intact.
+[Bilby Dev](command-line-deploy.md) and [BilbyBrowser Release](testflight.md)
+use separate generated projects and default bundle IDs. Upstream signing settings remain intact.
 
 Use the Xcode version specified in the root README. The application project is
 `firefox-ios/Client.xcodeproj`, scheme `Fennec`. Native code remains Swift because

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and sign local FFox code, install, and launch when unlocked."""
+"""Build and sign Bilby Dev, install, and launch when unlocked."""
 
 import argparse
 from datetime import datetime, timezone
@@ -27,7 +27,8 @@ def arguments(argv=None):
     parser.add_argument("device", nargs="?", default="deadbeef7",
                         choices=[*DEVICES, "both"])
     parser.add_argument("--team", default="PP97C35JA7")
-    parser.add_argument("--bundle-id", default="net.mich431.ffoxfork.dev")
+    parser.add_argument("--bundle-id", default="net.mich431.ffoxfork.dev",
+                        help="Local app ID (default: %(default)s). An install can replace an older TestFlight build with the same ID.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print commands without building or changing anything")
     parser.add_argument("--skip-macro-validation", action="store_true",
@@ -41,7 +42,7 @@ def arguments(argv=None):
 
 
 def deploy(args):
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/usr/bin/false"}
+    env = {**os.environ, "BILBY_INCREMENTAL_JS": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/usr/bin/false"}
 
     def run(command, capture=False, capture_errors=False):
         command = [str(part) for part in command]
@@ -64,43 +65,49 @@ def deploy(args):
          "--team", args.team, "--bundle-id", args.bundle_id])
     app = ROOT / ".build/DeviceDerivedData/Build/Products/Debug-iphoneos/Client.app"
     targets = ["deadbeef7", "deadbeef6"] if args.device == "both" else [args.device]
+    destination = "generic/platform=iOS" if args.device == "both" else f"id={DEVICES[args.device]}"
+    build = [
+        "xcodebuild", "-project", ROOT / ".build/personal-device/Client.xcodeproj",
+        "-scheme", "Fennec", "-configuration", "Debug", "-destination", destination,
+        "-derivedDataPath", ROOT / ".build/DeviceDerivedData",
+        "-clonedSourcePackagesDirPath", ROOT / ".build/SourcePackages",
+        "-scmProvider", "system", "-packageAuthorizationProvider", "netrc",
+        "-skipPackageUpdates", "-disableAutomaticPackageResolution",
+        "-onlyUsePackageVersionsFromResolvedFile", "-allowProvisioningUpdates",
+        "-allowProvisioningDeviceRegistration",
+        f"DEVELOPMENT_TEAM={args.team}", "CODE_SIGN_STYLE=Automatic",
+    ]
+    if args.device == "both":
+        build.append("TARGETED_DEVICE_FAMILY=1,2")
+    if args.skip_macro_validation:
+        build.append("-skipMacroValidation")
+    run([*build, "build"])
+    run(["codesign", "--verify", "--deep", "--strict", app])
+    profile_data = run(["security", "cms", "-D", "-i", app / "embedded.mobileprovision"],
+                       capture=True)
+    if not args.dry_run:
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        profile = plistlib.loads(profile_data)
+        expiry = profile["ExpirationDate"].replace(tzinfo=timezone.utc)
+        if info["CFBundleIdentifier"] != args.bundle_id:
+            raise RuntimeError("Built app has an unexpected bundle ID; refusing installation.")
+        profile_app_id = profile["Entitlements"]["application-identifier"]
+        expected_app_id = f"{args.team}.{args.bundle_id}"
+        if profile_app_id != expected_app_id and not (
+            profile_app_id.endswith(".*") and expected_app_id.startswith(profile_app_id[:-1])
+        ):
+            raise RuntimeError("Signing profile has an unexpected app ID; refusing installation.")
+        if args.device == "both" and sorted(info.get("UIDeviceFamily", [])) != [1, 2]:
+            raise RuntimeError("Shared build must support iPhone and iPad.")
+        for name in targets:
+            if DEVICES[name] not in profile.get("ProvisionedDevices", []):
+                raise RuntimeError(f"Signing profile does not cover {name}. Register it with a single-device build.")
+        if expiry <= datetime.now(timezone.utc):
+            raise RuntimeError("Signing profile expired. Check Apple account in Xcode Settings.")
+        print(f"Signing expires: {expiry.astimezone().isoformat(timespec='seconds')}", flush=True)
     for name in targets:
         udid = DEVICES[name]
-        print(f"\nBuilding and deploying to {name} ({udid})", flush=True)
-        build = [
-            "xcodebuild", "-project", ROOT / ".build/personal-device/Client.xcodeproj",
-            "-scheme", "Fennec", "-configuration", "Debug", "-destination", f"id={udid}",
-            "-derivedDataPath", ROOT / ".build/DeviceDerivedData",
-            "-clonedSourcePackagesDirPath", ROOT / ".build/SourcePackages",
-            "-scmProvider", "system", "-packageAuthorizationProvider", "netrc",
-            "-skipPackageUpdates", "-disableAutomaticPackageResolution",
-            "-onlyUsePackageVersionsFromResolvedFile", "-allowProvisioningUpdates",
-            "-allowProvisioningDeviceRegistration",
-            f"DEVELOPMENT_TEAM={args.team}", "CODE_SIGN_STYLE=Automatic",
-        ]
-        if args.skip_macro_validation:
-            build.append("-skipMacroValidation")
-        run([*build, "build"])
-        run(["codesign", "--verify", "--deep", "--strict", app])
-        profile_data = run(["security", "cms", "-D", "-i", app / "embedded.mobileprovision"],
-                           capture=True)
-        if not args.dry_run:
-            info = plistlib.loads((app / "Info.plist").read_bytes())
-            profile = plistlib.loads(profile_data)
-            expiry = profile["ExpirationDate"].replace(tzinfo=timezone.utc)
-            if info["CFBundleIdentifier"] != args.bundle_id:
-                raise RuntimeError("Built app has an unexpected bundle ID; refusing installation.")
-            profile_app_id = profile["Entitlements"]["application-identifier"]
-            expected_app_id = f"{args.team}.{args.bundle_id}"
-            if profile_app_id != expected_app_id and not (
-                profile_app_id.endswith(".*") and expected_app_id.startswith(profile_app_id[:-1])
-            ):
-                raise RuntimeError("Signing profile has an unexpected app ID; refusing installation.")
-            if udid not in profile.get("ProvisionedDevices", []):
-                raise RuntimeError(f"Signing profile does not cover {name}; refusing installation.")
-            if expiry <= datetime.now(timezone.utc):
-                raise RuntimeError("Signing profile expired. Check Apple account in Xcode Settings.")
-            print(f"Signing expires: {expiry.astimezone().isoformat(timespec='seconds')}", flush=True)
+        print(f"Deploying {args.bundle_id} to {name}", flush=True)
         run(["xcrun", "devicectl", "device", "install", "app", "--device", udid, app])
         try:
             launch_output = run(["xcrun", "devicectl", "device", "process", "launch", "--device", udid,
@@ -110,7 +117,7 @@ def deploy(args):
         except subprocess.CalledProcessError as error:
             details = b"\n".join((error.stderr or b"", error.output or b"")).decode(errors="replace")
             if re.search(r"^\s*BSErrorCodeDescription = Locked\s*$", details, re.MULTILINE):
-                print(f"Installed FFox fork dev on {name}; launch deferred because device is locked.", flush=True)
+                print(f"Installed {args.bundle_id} on {name}; launch deferred because device is locked.", flush=True)
                 continue
             if details.strip():
                 print(details, file=sys.stderr)
@@ -119,7 +126,7 @@ def deploy(args):
                   "> Developer App > Trust/Verify while connected to the internet.", file=sys.stderr)
             raise
         if not args.dry_run:
-            print(f"Installed and launched FFox fork dev on {name}.", flush=True)
+            print(f"Installed and launched {args.bundle_id} on {name}.", flush=True)
 
 
 def main(argv=None):

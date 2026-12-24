@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import WebKit
 import XCTest
+import WebKit
 @testable import Client
 
 @MainActor
@@ -89,7 +89,7 @@ final class DownloadTests: XCTestCase {
         XCTAssertThrowsError(try download.uniqueDownloadPathForFilename(".."))
     }
 
-    // MARK: - Filename sanitization
+    // MARK: - BlobDownload filename sanitization
 
     func testBlobDownload_traversalFilename_isSanitized() {
         let subject = BlobDownload(originWindow: .XCTestDefaultUUID,
@@ -112,19 +112,127 @@ final class DownloadTests: XCTestCase {
 
         XCTAssertEqual(subject.filename, "escaped.pdf")
     }
+}
 
-    func testHTTPDownload_traversalSuggestedFilename_isSanitized() throws {
+@MainActor
+final class HTTPDownloadTests: XCTestCase {
+    private let testURL = URL(string: "https://example.com/file.pdf")!
+
+    func testInit_doesNotCreateSession() throws {
+        let download = try createSubject()
+
+        XCTAssertNil(download.session)
+        XCTAssertNil(download.task)
+    }
+
+    func testInitWithoutResume_releasesDownload() throws {
+        weak var weakDownload: HTTPDownload?
+        try autoreleasepool {
+            let download = try createSubject()
+            weakDownload = download
+        }
+
+        waitForDeallocation({ weakDownload })
+    }
+
+    func testResume_createsSessionLazily() throws {
+        let download = try createSubject()
+        XCTAssertNil(download.session)
+
+        download.resume()
+
+        let session = try waitForSession(afterResuming: download)
+        XCTAssertNotNil(download.task)
+
+        let task = try XCTUnwrap(download.task)
+        task.cancel()
+        download.urlSession(session, task: task, didCompleteWithError: nil)
+    }
+
+    func testCancel_releasesDownload() throws {
+        weak var weakDownload: HTTPDownload?
+        try autoreleasepool {
+            let download = try createSubject()
+            weakDownload = download
+            download.cancel()
+        }
+
+        waitForDeallocation({ weakDownload })
+    }
+
+    func testCompletion_releasesDownload() throws {
+        weak var weakDownload: HTTPDownload?
+        try autoreleasepool {
+            let download = try createSubject()
+            weakDownload = download
+            download.resume()
+            // resume() creates the session lazily and asynchronously
+            // (after the cookie store round-trip).
+            let session = try waitForSession(afterResuming: download)
+            let task = try XCTUnwrap(download.task)
+            // Cancel the task so the session has no outstanding work,
+            // matching a real download whose task already reached a terminal state.
+            task.cancel()
+            download.urlSession(session, task: task, didCompleteWithError: nil)
+        }
+
+        waitForDeallocation({ weakDownload })
+    }
+
+    func testInit_traversalSuggestedFilename_isSanitized() throws {
         // Foundation normally flattens separators in suggestedFilename; the mock bypasses that
         // so the download's own sanitization is what is under test here.
-        let url = try XCTUnwrap(URL(string: "https://example.com/file.pdf"))
-        let response = MockURLResponse(filename: "../../escaped.plist", url: url)
-        let subject = try XCTUnwrap(HTTPDownload(originWindow: .XCTestDefaultUUID,
-                                                 cookieStore: WKWebsiteDataStore.default().httpCookieStore,
-                                                 preflightResponse: response,
-                                                 request: URLRequest(url: url)))
-        defer { subject.cancel() }
+        let response = MockURLResponse(filename: "../../escaped.plist", url: testURL)
+        let download = try XCTUnwrap(HTTPDownload(originWindow: .XCTestDefaultUUID,
+                                                  cookieStore: WKWebsiteDataStore.default().httpCookieStore,
+                                                  preflightResponse: response,
+                                                  request: URLRequest(url: testURL)))
+        defer { download.cancel() }
 
-        XCTAssertEqual(subject.filename, "escaped.plist")
+        XCTAssertEqual(download.filename, "escaped.plist")
+    }
+
+    private func createSubject() throws -> HTTPDownload {
+        let response = try XCTUnwrap(HTTPURLResponse(url: testURL,
+                                                     statusCode: 200,
+                                                     httpVersion: nil,
+                                                     headerFields: nil))
+        return try XCTUnwrap(HTTPDownload(originWindow: .XCTestDefaultUUID,
+                                          cookieStore: WKWebsiteDataStore.default().httpCookieStore,
+                                          preflightResponse: response,
+                                          request: URLRequest(url: testURL)))
+    }
+
+    private func waitForSession(afterResuming download: HTTPDownload,
+                                timeout: TimeInterval = 10,
+                                file: StaticString = #filePath,
+                                line: UInt = #line) throws -> URLSession {
+        let created = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in download.session != nil },
+            object: nil
+        )
+        wait(for: [created], timeout: timeout)
+        return try XCTUnwrap(download.session,
+                             "resume() should lazily create the session",
+                             file: file,
+                             line: line)
+    }
+
+    /// The session releases its delegate asynchronously on its delegate queue (main),
+    /// so poll instead of asserting right away.
+    private func waitForDeallocation(_ object: @escaping () -> AnyObject?,
+                                     timeout: TimeInterval = 10,
+                                     file: StaticString = #filePath,
+                                     line: UInt = #line) {
+        let released = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in autoreleasepool { object() == nil } },
+            object: nil
+        )
+        wait(for: [released], timeout: timeout)
+        XCTAssertNil(object(),
+                     "HTTPDownload should deallocate once its session is invalidated",
+                     file: file,
+                     line: line)
     }
 }
 

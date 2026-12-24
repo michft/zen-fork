@@ -18,6 +18,11 @@
         },
         {
           "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "VPNKit",
+          "name" : "VPNKit"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
           "identifier" : "MLPAKit",
           "name" : "MLPAKit"
         },
@@ -142,9 +147,19 @@
           "name" : "QuickAnswersKit"
         },
         {
+          "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "WebDataTransfer",
+          "name" : "WebDataTransfer"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "WebDataTransferTests",
+          "name" : "WebDataTransferTests"
+        },
+        {
           "containerPath" : "container:..\/MozillaRustComponents",
-          "identifier" : "MozillaRustComponents",
-          "name" : "MozillaRustComponents"
+          "identifier" : "MozillaRustComponentsTests",
+          "name" : "MozillaRustComponentsTests"
         }
       ]
     },
@@ -192,6 +207,13 @@
         "containerPath" : "container:..\/BrowserKit",
         "identifier" : "QuickAnswersKitTests",
         "name" : "QuickAnswersKitTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/BrowserKit",
+        "identifier" : "WebDataTransferTests",
+        "name" : "WebDataTransferTests"
       }
     },
     {
@@ -287,6 +309,7 @@
         "HistoryHighlightsDataAdaptorTests\/testReloadDataOnNotification()",
         "HistoryHighlightsTests",
         "IntroViewControllerTests\/testBasicSetupReturnsExpectedItems()",
+        "NotificationManagerTests\/testGetNotificationSettings()",
         "OnboardingTelemetryUtilityTests\/testSendOnboardingCardView_WelcomeCard_Success()",
         "RustSyncManagerTests\/testGetEnginesAndKeys()",
         "RustSyncManagerTests\/testGetEnginesAndKeysWithNoKey()",
@@ -330,6 +353,13 @@
         "containerPath" : "container:..\/BrowserKit",
         "identifier" : "AppAttestKitTests",
         "name" : "AppAttestKitTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/BrowserKit",
+        "identifier" : "VPNKitTests",
+        "name" : "VPNKitTests"
       }
     },
     {

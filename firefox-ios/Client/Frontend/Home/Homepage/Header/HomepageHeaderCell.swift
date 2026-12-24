@@ -13,6 +13,8 @@ import TipKit
 // Contains the firefox logo, and optionally the Quick Answers button
 class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, FeatureFlaggable {
     enum UX {
+        static let logoLongPressAllowableMovement: CGFloat = 50
+        static let logoLongPressMinimumDuration: TimeInterval = 0.15
         static let firefoxLogoImageSize = CGSize(width: 40, height: 40)
         static let privateNovaLogoImageSize = CGSize(width: 72, height: 72)
         static let firefoxTextImageSize = CGSize(width: 90, height: 40)
@@ -27,6 +29,7 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
     typealias a11y = AccessibilityIdentifiers.FirefoxHomepage.OtherButtons
 
     private var headerState: HeaderState?
+    private var theme: Theme?
     private var logoTextColor: UIColor?
     private var showiPadSetup = false
     private weak var tipPresenter: UIViewController?
@@ -44,6 +47,14 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
         view.accessibilityTraits = .image
     }
 
+    private lazy var logoLongPressRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleLogoLongPress))
+        recognizer.minimumPressDuration = UX.logoLongPressMinimumDuration
+        recognizer.allowableMovement = UX.logoLongPressAllowableMovement
+        recognizer.cancelsTouchesInView = false
+        return recognizer
+    }()
+
     private lazy var logoImage: UIImageView = .build { imageView in
         imageView.contentMode = .scaleAspectFit
     }
@@ -54,18 +65,17 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
         imageView.contentMode = .scaleAspectFit
     }
 
-    private lazy var quickAnswersButton: UIButton = .build { button in
-        button.configuration = .filled()
-        button.configuration?.image = UIImage(named: StandardImageIdentifiers.Large.audioWave)?
-            .withRenderingMode(.alwaysTemplate)
-        button.configuration?.cornerStyle = .capsule
-        button.accessibilityLabel = .QuickAnswers.AccessibilityLabels.OpenQuickAnswers
-        button.accessibilityIdentifier = a11y.quickAnswersButton
-        button.adjustsImageSizeForAccessibilityContentSizeCategory = false
-        button.addAction(UIAction(handler: { [weak self] _ in
+    private lazy var quickAnswersButton: QuickAnswersEntryPointButton = {
+        let button = QuickAnswersEntryPointButton { [weak self] in
             self?.quickAnswerButtonTapped()
-        }), for: .touchUpInside)
-    }
+        }
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.accessibilityLabel = .QuickAnswers.AccessibilityLabels.OpenQuickAnswers
+        button.largeContentTitle = .QuickAnswers.AccessibilityLabels.OpenQuickAnswers
+        button.accessibilityIdentifier = a11y.quickAnswersButton
+        button.addInteraction(UILargeContentViewerInteraction())
+        return button
+    }()
     private lazy var logoCenterConstraint = logoContainerView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor)
     private lazy var logoLeadingConstraint = logoContainerView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
     private lazy var logoImageWidthConstraint = logoImage.widthAnchor.constraint(
@@ -98,6 +108,7 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
         contentView.addSubview(quickAnswersButton)
 
         logoStackView.pinToSuperview()
+        logoContainerView.addGestureRecognizer(logoLongPressRecognizer)
 
         setupConstraints()
     }
@@ -144,6 +155,8 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
 
         quickAnswersButton.isHidden = !headerState.showQuickAnswersButton
 
+        logoLongPressRecognizer.isEnabled = headerState.isFoxDashEnabled
+
         // if the quick answers button is visible and we are on iPhone setup, align the logo to the leading
         let alignLogoToLeading = headerState.showQuickAnswersButton && !showiPadSetup
         logoCenterConstraint.isActive = !alignLogoToLeading
@@ -154,6 +167,25 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
         } else {
             cancelQuickAnswersTipObservation()
         }
+
+        updateQuickAnswersButton()
+    }
+
+    /// Waits for both state and theme, so cells built only for sizing never start a glow.
+    private func updateQuickAnswersButton() {
+        guard let headerState, let theme else { return }
+
+        let didStartGlow = quickAnswersButton.configure(
+            theme: theme,
+            shouldStartGlowing: headerState.shouldStartQuickAnswersButtonGlow
+        )
+        guard didStartGlow else { return }
+        store.dispatch(
+            QuickAnswersAction(
+                windowUUID: headerState.windowUUID,
+                actionType: QuickAnswersActionType.didStartEntryPointButtonGlow
+            )
+        )
     }
 
     private func observeQuickAnswersTip() {
@@ -205,15 +237,25 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
         tipObservationTask = nil
     }
 
+    @objc
+    private func handleLogoLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, let headerState else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        store.dispatch(
+            NavigationBrowserAction(
+                navigationDestination: NavigationDestination(.foxDash),
+                windowUUID: headerState.windowUUID,
+                actionType: NavigationBrowserActionType.longPressOnHomepageLogo
+            )
+        )
+    }
+
     private func quickAnswerButtonTapped() {
         guard let headerState else { return }
-        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        let transitionType: QuickAnswersTransitionType = if showiPadSetup {
-            .formSheet
-        } else {
-            // convert the button frame to the parent window frame to have correct transition.
-            .crossDissolve(sourceRect: quickAnswersButton.convert(quickAnswersButton.bounds, to: nil))
-        }
+        // convert the button frame to the parent window frame to have correct transition.
+        let transitionType: QuickAnswersTransitionType = .sourceReveal(
+            sourceRect: quickAnswersButton.convert(quickAnswersButton.bounds, to: nil)
+        )
         store.dispatch(
             NavigationBrowserAction(
                 navigationDestination: NavigationDestination(.quickAnswers(transitionType: transitionType)),
@@ -225,9 +267,9 @@ class HomepageHeaderCell: UICollectionViewCell, ReusableCell, ThemeApplicable, F
 
     // MARK: - ThemeApplicable
     func applyTheme(theme: Theme) {
+        self.theme = theme
         logoTextImage.tintColor = logoTextColor ?? theme.colors.textPrimary
 
-        quickAnswersButton.configuration?.baseBackgroundColor = theme.colors.layer4
-        quickAnswersButton.configuration?.baseForegroundColor = theme.colors.actionPrimary
+        updateQuickAnswersButton()
     }
 }

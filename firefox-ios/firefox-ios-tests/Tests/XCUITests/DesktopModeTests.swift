@@ -8,11 +8,13 @@ import XCTest
 // Tests for both platforms
 class DesktopModeTestsIpad: IpadOnlyTestCase {
     var browserScreen: BrowserScreen!
+    var toolbarScreen: ToolbarScreen!
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306852
     // Smoketest
     func testLongPressReload() {
         browserScreen = BrowserScreen(app: app)
+        toolbarScreen = ToolbarScreen(app: app)
 
         if skipPlatform { return }
         // Navigate and  verify the User Agent for DESKTOP
@@ -22,8 +24,7 @@ class DesktopModeTestsIpad: IpadOnlyTestCase {
         browserScreen.assertDesktopUserAgentIsDisplayed()
 
         // Activate the Desktop Site (Mobile User Agent)
-        navigator.goto(ReloadLongPressMenu)
-        navigator.performAction(Action.ToggleRequestDesktopSite)
+        toolbarScreen.toggleRequestDesktopSiteFromReloadMenu()
         waitUntilPageLoad()
 
         // Check the User Agent is Mobile
@@ -160,6 +161,29 @@ class DesktopModeTestsIphone: BaseTestCase {
         browserScreen.assertMobileUserAgentIsDisplayed()
     }
 
+    // https://mozilla.testrail.io/index.php?/cases/view/3167640
+    // Regression
+    func testDesktopSiteOptionTogglesState() {
+        if skipPlatform { return }
+        browserScreen.navigateToURLAndAssertMobileUserAgent(path(forTestPage: "test-user-agent.html"))
+
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.assertDesktopSiteIs(on: false)
+        mainMenuScreen.tapDesktopSite()
+        waitUntilPageLoad()
+        browserScreen.assertDesktopUserAgentIsDisplayed()
+
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.assertDesktopSiteIs(on: true)
+        mainMenuScreen.tapDesktopSite()
+        waitUntilPageLoad()
+        browserScreen.assertMobileUserAgentIsDisplayed()
+
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.assertDesktopSiteIs(on: false)
+        mainMenuScreen.closeMenu()
+    }
+
     // https://mozilla.testrail.io/index.php?/cases/view/2306856
     func testPrivateModeOffAlsoRemovesFromNormalMode() {
         if skipPlatform { return }
@@ -273,9 +297,7 @@ class DesktopModeTestsIphone: BaseTestCase {
         let lvhURL = "http://lvh.me:\(serverPort)/test-fixture/test-user-agent.html"
 
         // Visit news.google.com
-        browserScreen.navigateToURL(newsLocaltestURL)
-        waitUntilPageLoad()
-        browserScreen.assertMobileUserAgentIsDisplayed()
+        browserScreen.navigateToURLAndAssertMobileUserAgent(newsLocaltestURL)
 
         // Step 1: Open the hamburger menu -> the dot menu is opened.
         navigateToBrowserTabMenu()
@@ -336,6 +358,7 @@ class DesktopModeTestsIphone: BaseTestCase {
         navigator.goto(BrowserTab)
         browserScreen.assertMobileUserAgentIsDisplayed()
         switchToDesktopSite()
+        browserScreen.assertDesktopUserAgentIsDisplayed()
 
         // Step 10: Open the hamburger menu -> the menu is open.
         navigateToBrowserTabMenu()
@@ -354,8 +377,7 @@ class DesktopModeTestsIphone: BaseTestCase {
     }
 
     public func switchToDesktopSite() {
-        navigator.goto(ReloadLongPressMenu)
-        navigator.performAction(Action.ToggleRequestDesktopSite)
+        toolbarScreen.toggleRequestDesktopSiteFromReloadMenu()
         waitUntilPageLoad()
     }
 }

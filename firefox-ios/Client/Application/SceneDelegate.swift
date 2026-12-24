@@ -20,6 +20,7 @@ class SceneDelegate: UIResponder,
 
     var sceneCoordinator: SceneCoordinator?
     var routeBuilder = RouteBuilder()
+    lazy var browserDataTransferActivityHandler = BrowserDataTransferActivityHandler()
     var shareTelemetry: ShareTelemetry = AppContainer.shared.resolve()
 
     private let logger: Logger = DefaultLogger.shared
@@ -54,7 +55,7 @@ class SceneDelegate: UIResponder,
         self.sceneCoordinator = sceneCoordinator
         self.window = sceneCoordinator.window
         sceneCoordinator.start()
-        handle(connectionOptions: connectionOptions)
+        handle(connectionOptions: connectionOptions, in: scene)
         if !sessionManager.launchSessionProvider.openedFromExternalSource {
             shareTelemetry.cancelOpenURLTimeRecord()
         }
@@ -66,10 +67,6 @@ class SceneDelegate: UIResponder,
         // Handle clean-up here for closing windows on iPad
         guard let sceneCoordinator = (scene.delegate as? SceneDelegate)?.sceneCoordinator else { return }
 
-        if AppEventQueue.activityIsInProgress(.pendingDeeplinkTab(sceneCoordinator.windowUUID)) {
-            AppEventQueue.completed(.pendingDeeplinkTab(sceneCoordinator.windowUUID))
-        }
-
         // For now, we explicitly cancel downloads for windows that are closed.
         // On iPhone this will happen during app termination, for iPad it will
         // occur on termination or when a window is disconnected/closed by iPadOS
@@ -79,6 +76,9 @@ class SceneDelegate: UIResponder,
         (AppContainer.shared.resolve() as WindowManager).windowWillClose(uuid: sceneCoordinator.windowUUID)
         self.sceneCoordinator?.removeAllChildren()
         self.sceneCoordinator = nil
+
+        // The set of open windows changed; only offer the "Combine Windows" Quick Action when 2+ remain.
+        MergeWindowsQuickActionController().update()
     }
 
     // MARK: - Transitioning to Foreground
@@ -99,6 +99,10 @@ class SceneDelegate: UIResponder,
                 self.tabErrorTelemetryHelper.validateTabCountForForegroundedScene(uuid)
             }
         }
+
+        // The set of open windows may have changed; only offer the "Combine Windows" Quick Action
+        // when 2+ windows are open.
+        MergeWindowsQuickActionController().update()
     }
 
     // MARK: - Transitioning to Background
@@ -134,6 +138,7 @@ class SceneDelegate: UIResponder,
 
     /// Use this method to handle Handoff-related data or other activities.
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        guard !browserDataTransferActivityHandler.handle(userActivity, in: scene) else { return }
         guard let route = routeBuilder.makeRoute(userActivity: userActivity) else { return }
         handle(route: route)
     }
@@ -190,13 +195,17 @@ class SceneDelegate: UIResponder,
         return routeBuilder.parseURLHost(url)?.shouldRouteDeeplinkToSpecificIPadWindow ?? false
     }
 
-    private func handle(connectionOptions: UIScene.ConnectionOptions) {
+    private func handle(connectionOptions: UIScene.ConnectionOptions, in scene: UIScene) {
         if let context = connectionOptions.urlContexts.first,
            let route = routeBuilder.makeRoute(url: context.url) {
             handle(route: route)
         }
 
-        if let activity = connectionOptions.userActivities.first,
+        let routableActivities = browserDataTransferActivityHandler.routableActivities(
+            from: connectionOptions.userActivities,
+            in: scene
+        )
+        if let activity = routableActivities.first,
            let route = routeBuilder.makeRoute(userActivity: activity) {
             handle(route: route)
         }
@@ -236,13 +245,12 @@ class SceneDelegate: UIResponder,
         logger.log("Scene coordinator will handle a route", level: .info, category: .coordinator)
         sessionManager.launchSessionProvider.openedFromExternalSource = true
 
-        if route.willSelectTabOnHandling {
-            AppEventQueue.started(.pendingDeeplinkTab(sceneCoordinator.windowUUID))
-        }
+        // Deeplinks also wait while the VPN reconnects at launch, so they load through the proxy
+        let vpnReconnectEvents: [AppEvent] = AppEventQueue.activityIsInProgress(.vpnReconnect) ? [.vpnReconnect] : []
 
         if isDeeplinkOptimizationRefactorEnabled {
-            AppEventQueue.wait(for: [.startupFlowComplete]) {
-                ensureMainThread { [weak self] in
+            AppEventQueue.wait(for: [.startupFlowComplete] + vpnReconnectEvents) { [weak self] in
+                ensureMainThread {
                     self?.logger.log("Start up flow done, will handle route",
                                      level: .info,
                                      category: .coordinator)
@@ -251,8 +259,10 @@ class SceneDelegate: UIResponder,
                 }
             }
         } else {
-            AppEventQueue.wait(for: [.startupFlowComplete, .tabRestoration(sceneCoordinator.windowUUID)]) {
-                ensureMainThread { [weak self] in
+            AppEventQueue.wait(for: [.startupFlowComplete,
+                                     .tabRestoration(sceneCoordinator.windowUUID)
+                                    ] + vpnReconnectEvents) { [weak self] in
+                ensureMainThread {
                     self?.logger.log("Start up flow and restoration done, will handle route",
                                      level: .info,
                                      category: .coordinator)

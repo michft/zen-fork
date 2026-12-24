@@ -6,7 +6,8 @@ import UIKit
 import Common
 
 final class OptInView: UIView, UITextViewDelegate, ThemeApplicable {
-    private struct UX {
+    private enum UX {
+        static let titleLabelTopPadding: CGFloat = 32.0
         static let contentSpacing: CGFloat = 16.0
         static let buttonContentInset = NSDirectionalEdgeInsets(
             top: 13.5,
@@ -33,7 +34,7 @@ final class OptInView: UIView, UITextViewDelegate, ThemeApplicable {
         $0.adjustsFontForContentSizeCategory = true
         $0.delegate = self
     }
-    private lazy var continueButton: UIButton = .build {
+    private lazy var continueButton: UIButton = .build { [weak self] in
         if #available(iOS 26, *) {
             $0.configuration = .prominentClearGlass()
         } else {
@@ -41,7 +42,7 @@ final class OptInView: UIView, UITextViewDelegate, ThemeApplicable {
         }
         $0.configuration?.cornerStyle = .capsule
         $0.configuration?.contentInsets = UX.buttonContentInset
-        $0.addAction(UIAction { [weak self] _ in self?.onContinue?() }, for: .touchUpInside)
+        $0.addAction(UIAction { _ in self?.onContinue?() }, for: .touchUpInside)
     }
 
     // MARK: - Init
@@ -59,7 +60,7 @@ final class OptInView: UIView, UITextViewDelegate, ThemeApplicable {
         addSubviews(titleLabel, descriptionTextView, continueButton)
 
         NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: topAnchor),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: UX.titleLabelTopPadding),
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
             titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
 
@@ -71,7 +72,7 @@ final class OptInView: UIView, UITextViewDelegate, ThemeApplicable {
             continueButton.centerXAnchor.constraint(equalTo: centerXAnchor),
             continueButton.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             continueButton.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
-            continueButton.bottomAnchor.constraint(equalTo: bottomAnchor),
+            continueButton.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
         ])
     }
 

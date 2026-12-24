@@ -32,18 +32,19 @@ struct BrowserViewControllerState: ScreenState {
     enum DisplayType: Equatable {
         case backForwardList
         case trackingProtectionDetails
-        case tabsLongPressActions
-        case locationViewLongPressAction
         case menu
-        case reloadLongPressAction
         case tabTray
         case share
-        case newTabLongPressActions
         case readerModeLongPressAction
         case passwordGenerator
         case translationLanguagePicker(TranslationLanguagePickerData)
         case googleLensPhotoPicker
         case googleLensCamera
+        case vpnFailureAlert
+        case vpnDataLimitAlert(dataLimitBytes: Int64)
+        case vpnLocationUnavailableAlert
+        case vpnConnectionFailedAlert
+        case vpnLaunchReconnectFailedAlert
     }
 
     let windowUUID: WindowUUID
@@ -145,8 +146,22 @@ struct BrowserViewControllerState: ScreenState {
     static let reducer: Reducer<Self> = (legacyReducer, modernReducer)
 
     static let modernReducer: ReducerMethod<Self> = { state, action, actionWindowUUID in
-        // Does not handle any modern actions
-        return defaultState(from: state)
+        guard let action = action as? VPNAlertModernAction,
+              actionWindowUUID == .unavailable || actionWindowUUID == state.windowUUID
+        else { return defaultState(from: state) }
+
+        switch action {
+        case .showFailureAlert:
+            return state.resetTransientState().copy(displayView: .vpnFailureAlert)
+        case .showDataLimitAlert(let dataLimitBytes):
+            return state.resetTransientState().copy(displayView: .vpnDataLimitAlert(dataLimitBytes: dataLimitBytes))
+        case .showLocationUnavailableAlert:
+            return state.resetTransientState().copy(displayView: .vpnLocationUnavailableAlert)
+        case .showConnectionFailedAlert:
+            return state.resetTransientState().copy(displayView: .vpnConnectionFailedAlert)
+        case .showLaunchReconnectFailedAlert:
+            return state.resetTransientState().copy(displayView: .vpnLaunchReconnectFailedAlert)
+        }
     }
 
     static let legacyReducer: LegacyReducerMethod<Self> = { state, action in
@@ -193,6 +208,7 @@ struct BrowserViewControllerState: ScreenState {
             NavigationBrowserActionType.tapOnHomepageSearchBar,
             NavigationBrowserActionType.tapOnShortcutsShowAllButton,
             NavigationBrowserActionType.tapOnQuickAnswersButton,
+            NavigationBrowserActionType.longPressOnHomepageLogo,
             NavigationBrowserActionType.tapOnPrivacyNoticeLink,
             NavigationBrowserActionType.tapOnShowCertificatesFromErrorPage,
             NavigationBrowserActionType.tapOnNativeErrorPageLearnMore,
@@ -265,13 +281,13 @@ struct BrowserViewControllerState: ScreenState {
     ) -> BrowserViewControllerState {
         switch action.actionType {
         case ToolbarMiddlewareActionType.didTapButton:
-            let shouldShowSearchBar = store.state.componentState(
+            let isShowingCenterSearchBar = store.state.componentState(
                 HomepageState.self,
                 for: .homepage,
                 window: action.windowUUID
-            )?.searchBarState.shouldShowSearchBar ?? false
+            )?.searchBarState.isShowingCenterSearchBar ?? false
 
-            guard shouldShowSearchBar, action.buttonType == .search else {
+            guard isShowingCenterSearchBar, action.buttonType == .search else {
                 return passthroughState(from: state, action: action)
             }
 
@@ -294,9 +310,6 @@ struct BrowserViewControllerState: ScreenState {
         state: BrowserViewControllerState
     ) -> BrowserViewControllerState {
         switch action.actionType {
-        case ToolbarActionType.didDeleteSearchTerm:
-            guard case .webview = state.browserViewType else { return passthroughState(from: state, action: action) }
-            return stateForToolbarAction(action, state)
         case ToolbarActionType.didStartEditingUrl:
             return stateForToolbarAction(action, state)
         default:
@@ -348,12 +361,6 @@ struct BrowserViewControllerState: ScreenState {
             return handleShowTrackingProtectionDetailsAction(state: state, action: action)
         case GeneralBrowserActionType.showMenu:
             return handleShowMenuAction(state: state, action: action)
-        case GeneralBrowserActionType.showTabsLongPressActions:
-            return handleShowTabsLongPressAction(state: state, action: action)
-        case GeneralBrowserActionType.showReloadLongPressAction:
-            return handleShowReloadLongPressAction(state: state, action: action)
-        case GeneralBrowserActionType.showLocationViewLongPressActionSheet:
-            return handleShowLocationViewLongPressActionSheetAction(state: state, action: action)
         case GeneralBrowserActionType.navigateBack:
             return handleNavigateBackAction(state: state, action: action)
         case GeneralBrowserActionType.navigateForward:
@@ -370,8 +377,6 @@ struct BrowserViewControllerState: ScreenState {
             return handleStopLoadingWebsiteAction(state: state, action: action)
         case GeneralBrowserActionType.showShare:
             return handleShowShareAction(state: state, action: action)
-        case GeneralBrowserActionType.showNewTabLongPressActions:
-            return handleShowNewTabLongPressAction(state: state, action: action)
         case GeneralBrowserActionType.addToReadingListLongPressAction:
             return handleAddToReadingListLongPressAction(state: state, action: action)
         case GeneralBrowserActionType.showPasswordGenerator:
@@ -474,41 +479,6 @@ struct BrowserViewControllerState: ScreenState {
     }
 
     @MainActor
-    private static func handleShowTabsLongPressAction(state: BrowserViewControllerState,
-                                                      action: GeneralBrowserAction) -> BrowserViewControllerState {
-        return state
-            .resetTransientState()
-            .copy(displayView: .tabsLongPressActions)
-            .copy(microsurveyState: MicrosurveyPromptState.reducer.legacyReducer(state.microsurveyState, action))
-            .copy(autoTranslatePromptState: AutoTranslatePromptState.reducer
-                .legacyReducer(state.autoTranslatePromptState, action))
-    }
-
-    @MainActor
-    private static func handleShowReloadLongPressAction(state: BrowserViewControllerState,
-                                                        action: GeneralBrowserAction) -> BrowserViewControllerState {
-        return state
-            .resetTransientState()
-            .copy(displayView: .reloadLongPressAction)
-            .copy(buttonTapped: action.buttonTapped)
-            .copy(microsurveyState: MicrosurveyPromptState.reducer.legacyReducer(state.microsurveyState, action))
-            .copy(autoTranslatePromptState: AutoTranslatePromptState.reducer
-                .legacyReducer(state.autoTranslatePromptState, action))
-    }
-
-    @MainActor
-    private static func handleShowLocationViewLongPressActionSheetAction(
-        state: BrowserViewControllerState,
-        action: GeneralBrowserAction) -> BrowserViewControllerState {
-            return state
-                .resetTransientState()
-                .copy(displayView: .locationViewLongPressAction)
-                .copy(microsurveyState: MicrosurveyPromptState.reducer.legacyReducer(state.microsurveyState, action))
-                .copy(autoTranslatePromptState: AutoTranslatePromptState.reducer
-                    .legacyReducer(state.autoTranslatePromptState, action))
-        }
-
-    @MainActor
     private static func handleNavigateBackAction(state: BrowserViewControllerState,
                                                  action: GeneralBrowserAction) -> BrowserViewControllerState {
         return state
@@ -595,17 +565,6 @@ struct BrowserViewControllerState: ScreenState {
             .resetTransientState()
             .copy(displayView: .share)
             .copy(buttonTapped: action.buttonTapped)
-            .copy(microsurveyState: MicrosurveyPromptState.reducer.legacyReducer(state.microsurveyState, action))
-            .copy(autoTranslatePromptState: AutoTranslatePromptState.reducer
-                .legacyReducer(state.autoTranslatePromptState, action))
-    }
-
-    @MainActor
-    private static func handleShowNewTabLongPressAction(state: BrowserViewControllerState,
-                                                        action: GeneralBrowserAction) -> BrowserViewControllerState {
-        return state
-            .resetTransientState()
-            .copy(displayView: .newTabLongPressActions)
             .copy(microsurveyState: MicrosurveyPromptState.reducer.legacyReducer(state.microsurveyState, action))
             .copy(autoTranslatePromptState: AutoTranslatePromptState.reducer
                 .legacyReducer(state.autoTranslatePromptState, action))
@@ -747,6 +706,8 @@ struct BrowserViewControllerState: ScreenState {
 
     static func defaultState(from state: BrowserViewControllerState) -> BrowserViewControllerState {
         let microsurveyState = MicrosurveyPromptState.defaultState(from: state.microsurveyState)
+        let autoTranslatePromptState = AutoTranslatePromptState.defaultState(from: state.autoTranslatePromptState)
+
         return BrowserViewControllerState(
             windowUUID: state.windowUUID,
             searchScreenState: state.searchScreenState,
@@ -761,7 +722,7 @@ struct BrowserViewControllerState: ScreenState {
             buttonTapped: nil,
             frameContext: nil,
             microsurveyState: microsurveyState,
-            autoTranslatePromptState: AutoTranslatePromptState.defaultState(from: state.autoTranslatePromptState),
+            autoTranslatePromptState: autoTranslatePromptState,
             navigationDestination: nil
         )
     }

@@ -5,7 +5,7 @@
 import XCTest
 
 class ClipBoardTests: BaseTestCase {
-    let url = "www.example.com"
+    let url = "https://www.example.com"
 
     // Check for test url in the browser
     func checkUrl() {
@@ -74,22 +74,16 @@ class ClipBoardTests: BaseTestCase {
         navigator.createNewTab()
         mozWaitForElementToNotExist(app.staticTexts["XCUITests-Runner pasted from Fennec"])
         navigator.nowAt(NewTabScreen)
-        navigator.goto(URLBarOpen)
+
         if #available(iOS 17, *) {
             if iPad() {
                 urlBarAddress.waitAndTap()
+                app.collectionViews.menuItems["Paste"].waitAndTap()
             } else {
                 urlBarAddress.press(forDuration: 1)
+                app.collectionViews.buttons["Paste"].waitAndTap()
             }
-            if !app.otherElements.buttons["Paste"].exists {
-                urlBarAddress.press(forDuration: 1)
-            }
-            app.otherElements.buttons["Paste"].waitAndTap()
-            if #available(iOS 18, *) {
-                mozWaitForValueContains(urlBarAddress, value: "https://www.example.com/")
-            } else {
-                mozWaitForValueContains(urlBarAddress, value: "http://www.example.com/")
-            }
+            mozWaitForValueContains(urlBarAddress, value: "https://www.example.com/")
         }
     }
 

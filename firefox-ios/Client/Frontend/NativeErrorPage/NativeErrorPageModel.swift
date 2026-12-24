@@ -7,47 +7,57 @@ import Shared
 
 enum ErrorPageModel: Equatable {
     case internetConnection
-    case cellularDataRestricted
     case badCertDomain(BadCertDomainModel)
     case generic(GenericErrorModel)
     case wayback(WaybackErrorModel)
+    case vpnConnection(VPNConnectionErrorModel)
+
     var title: String {
         switch self {
         case .internetConnection: return .NativeErrorPage.NoInternetConnection.TitleLabel
-        case .cellularDataRestricted:
-            return String(format: .NativeErrorPage.CellularDataRestricted.TitleLabel, AppName.shortName.rawValue)
         case .badCertDomain: return String.NativeErrorPage.BadCertDomain.TitleLabel
         case .generic: return .NativeErrorPage.GenericError.TitleLabel
         case .wayback: return .NativeErrorPage.Wayback.TitleLabel
+        case .vpnConnection: return .VPN.ErrorPage.Title
         }
     }
 
     var description: String {
         switch self {
         case .internetConnection: return .NativeErrorPage.NoInternetConnection.Description
-        case .cellularDataRestricted:
-            return String(format: .NativeErrorPage.CellularDataRestricted.Description, AppName.shortName.rawValue)
         case .badCertDomain: return String.NativeErrorPage.BadCertDomain.Description
-        case .generic: return .NativeErrorPage.GenericError.Description
+        case .generic(let model):
+            if let host = model.url?.host {
+                return String(format: .NativeErrorPage.GenericError.DescriptionPrefixWithURL,
+                              AppName.shortName.description,
+                              host) + " " +
+                       String.NativeErrorPage.GenericError.DescriptionSuffix
+            } else {
+                return String(format: .NativeErrorPage.GenericError.DescriptionPrefixWithoutURL,
+                              AppName.shortName.description) + " " +
+                       String.NativeErrorPage.GenericError.DescriptionSuffix
+            }
         case .wayback: return String(format: .NativeErrorPage.Wayback.Description, AppName.shortName.description)
+        case .vpnConnection: return .VPN.ErrorPage.Body
         }
     }
 
     var foxImageName: String {
         switch self {
-        case .internetConnection, .cellularDataRestricted:
+        case .internetConnection, .generic, .wayback:
             return ImageIdentifiers.NativeErrorPage.noInternetConnection
-        case .badCertDomain, .generic: return ImageIdentifiers.NativeErrorPage.securityError
-        case .wayback: return ImageIdentifiers.NativeErrorPage.noInternetConnection
+        case .badCertDomain: return ImageIdentifiers.NativeErrorPage.securityError
+        case .vpnConnection: return ImageIdentifiers.NativeErrorPage.vpnConnectionError
         }
     }
 
     var url: URL? {
         switch self {
-        case .internetConnection, .cellularDataRestricted: return nil
+        case .internetConnection: return nil
         case .badCertDomain(let model): return model.url
         case .generic(let model): return model.url
         case .wayback(let model): return model.url
+        case .vpnConnection(let model): return model.url
         }
     }
 
@@ -60,7 +70,7 @@ enum ErrorPageModel: Equatable {
 
     var isRegularUI: Bool {
         switch self {
-        case .internetConnection, .cellularDataRestricted, .generic, .wayback: return true
+        case .internetConnection, .generic, .wayback, .vpnConnection: return true
         case .badCertDomain: return false
         }
     }
@@ -89,5 +99,9 @@ struct GenericErrorModel: Equatable {
 }
 
 struct WaybackErrorModel: Equatable {
+    let url: URL
+}
+
+struct VPNConnectionErrorModel: Equatable {
     let url: URL
 }

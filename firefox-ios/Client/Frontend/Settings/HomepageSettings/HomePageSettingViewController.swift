@@ -15,11 +15,6 @@ final class HomePageSettingViewController: SettingsTableViewController,
     var currentNewTabChoice: NewTabPage?
     var currentStartAtHomeSetting: StartAtHomeSetting?
     var hasHomePage = false
-    var wallpaperManager: WallpaperManagerInterface
-
-    var isWallpaperSectionEnabled: Bool {
-        return wallpaperManager.canSettingsBeShown
-    }
 
     var isPocketSectionEnabled: Bool {
         return MerinoProvider.isLocaleSupported(Locale.current.identifier)
@@ -27,11 +22,9 @@ final class HomePageSettingViewController: SettingsTableViewController,
 
     // MARK: - Initializers
     init(prefs: Prefs,
-         wallpaperManager: WallpaperManagerInterface = WallpaperManager(),
          settingsDelegate: SettingsDelegate? = nil,
          tabManager: TabManager) {
         self.prefs = prefs
-        self.wallpaperManager = wallpaperManager
         super.init(style: .grouped, windowUUID: tabManager.windowUUID)
         super.settingsDelegate = settingsDelegate
         self.tabManager = tabManager
@@ -46,7 +39,7 @@ final class HomePageSettingViewController: SettingsTableViewController,
             target: self,
             action: #selector(done))
         if #available(iOS 26.0, *) {
-            let theme = themeManager.getCurrentTheme(for: windowUUID)
+            let theme = currentTheme()
             navigationItem.rightBarButtonItem?.tintColor = theme.isNova
                 ? theme.colors.actionPrimary
                 : theme.colors.textPrimary
@@ -135,7 +128,7 @@ final class HomePageSettingViewController: SettingsTableViewController,
             if featureFlagsProvider.isEnabled(.homepageTrackerBlockerModule) {
                 let trackerBlockerModuleSetting = BoolSetting(
                     prefs: profile.prefs,
-                    theme: themeManager.getCurrentTheme(for: windowUUID),
+                    theme: currentTheme(),
                     prefKey: PrefsKeys.HomepageSettings.TrackerBlockerSection,
                     defaultValue: userPreferences.getPreferenceFor(.homepageTrackerBlockerModule),
                     titleText: .Settings.Homepage.CustomizeFirefoxHome.PrivacyReport
@@ -153,7 +146,7 @@ final class HomePageSettingViewController: SettingsTableViewController,
 
             let jumpBackInSetting = BoolSetting(
                 prefs: profile.prefs,
-                theme: themeManager.getCurrentTheme(for: windowUUID),
+                theme: currentTheme(),
                 prefKey: PrefsKeys.HomepageSettings.JumpBackInSection,
                 defaultValue: userPreferences.getPreferenceFor(.homepageJumpBackinSectionDefault),
                 titleText: .Settings.Homepage.CustomizeFirefoxHome.JumpBackIn
@@ -170,7 +163,7 @@ final class HomePageSettingViewController: SettingsTableViewController,
 
             let bookmarksSetting = BoolSetting(
                 prefs: profile.prefs,
-                theme: themeManager.getCurrentTheme(for: windowUUID),
+                theme: currentTheme(),
                 prefKey: PrefsKeys.HomepageSettings.BookmarksSection,
                 defaultValue: userPreferences.getPreferenceFor(.homepageBookmarksSectionDefault),
                 titleText: .Settings.Homepage.CustomizeFirefoxHome.Bookmarks
@@ -190,7 +183,7 @@ final class HomePageSettingViewController: SettingsTableViewController,
         if isPocketSectionEnabled, let profile {
             let pocketSetting = BoolSetting(
                 prefs: profile.prefs,
-                theme: themeManager.getCurrentTheme(for: windowUUID),
+                theme: currentTheme(),
                 prefKey: PrefsKeys.UserFeatureFlagPrefs.ASPocketStories,
                 defaultValue: true,
                 titleText: .Settings.Homepage.CustomizeFirefoxHome.Stories
@@ -204,16 +197,6 @@ final class HomePageSettingViewController: SettingsTableViewController,
                 )
             }
             sectionItems.append(pocketSetting)
-        }
-
-        if isWallpaperSectionEnabled, let tabManager {
-            let wallpaperSetting = WallpaperSettings(
-                settings: self,
-                settingsDelegate: settingsDelegate,
-                tabManager: tabManager,
-                wallpaperManager: wallpaperManager
-            )
-            sectionItems.append(wallpaperSetting)
         }
 
         return SettingSection(
@@ -321,49 +304,6 @@ extension HomePageSettingViewController {
             let topSitesVC = TopSitesSettingsViewController(windowUUID: windowUUID)
             topSitesVC.profile = profile
             navigationController?.pushViewController(topSitesVC, animated: true)
-        }
-    }
-}
-
-// MARK: - WallpaperSettings
-extension HomePageSettingViewController {
-    final class WallpaperSettings: Setting {
-        unowned let settings: SettingsTableViewController
-        var tabManager: TabManager
-        var wallpaperManager: WallpaperManagerInterface
-        weak var settingsDelegate: SettingsDelegate?
-
-        override var accessoryType: UITableViewCell.AccessoryType { return .disclosureIndicator }
-        override var accessibilityIdentifier: String? {
-            return AccessibilityIdentifiers.Settings.Homepage.CustomizeFirefox.wallpaper
-        }
-        override var style: UITableViewCell.CellStyle { return .value1 }
-
-        init(settings: SettingsTableViewController,
-             settingsDelegate: SettingsDelegate?,
-             tabManager: TabManager,
-             wallpaperManager: WallpaperManagerInterface = WallpaperManager()
-        ) {
-            self.settings = settings
-            self.settingsDelegate = settingsDelegate
-            self.tabManager = tabManager
-            self.wallpaperManager = wallpaperManager
-            super.init(title: NSAttributedString(string: .Settings.Homepage.CustomizeFirefoxHome.Wallpaper))
-        }
-
-        override func onClick(_ navigationController: UINavigationController?) {
-            guard wallpaperManager.canSettingsBeShown else { return }
-
-            let theme = settings.themeManager.getCurrentTheme(for: settings.windowUUID)
-            let viewModel = WallpaperSettingsViewModel(
-                wallpaperManager: wallpaperManager,
-                tabManager: tabManager,
-                theme: theme,
-                windowUUID: settings.windowUUID
-            )
-            let wallpaperVC = WallpaperSettingsViewController(viewModel: viewModel, windowUUID: tabManager.windowUUID)
-            wallpaperVC.settingsDelegate = settingsDelegate
-            navigationController?.pushViewController(wallpaperVC, animated: true)
         }
     }
 }

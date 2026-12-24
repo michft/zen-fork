@@ -156,6 +156,148 @@ Zen Browser 1.24.1b added no advisories. The Down cmark backports and SQLite 3.5
 replacement still verify; Down has no upstream release since 0.11.0, so the cmark
 patches stay. `zod` 3.24.4 remains build-only and unfixed.
 
+## Weekly review 30 November 2026
+
+- **Shipped, mitigated:** [GHSA-hrj5-67jp-wqp9 / RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
+  (Moderate, unscored) matches App Services' Rust `url` 2.5.4. The Swift account
+  manager requires an HTTP(S) URL with a host before handing pairing input to Rust.
+  This covers the hidden paste setting and QR entry point. The bundled crate remains
+  2.5.4. An artifact built with `url` 2.5.9 or later supplies the library fix.
+- **Build-only, fixed:** pnpm 11.28.13 covers [GHSA-vhr2-359g-qgjm](https://github.com/pnpm/pnpm/security/advisories/GHSA-vhr2-359g-qgjm)
+  (High 7.5) and [GHSA-8phr-vrxr-cgqc](https://github.com/pnpm/pnpm/security/advisories/GHSA-8phr-vrxr-cgqc)
+  (Moderate 4.3). Frozen lockfile unchanged. CI pins [Node 24.22.3](https://nodejs.org/en/blog/release/v24.22.3)
+  and the device build uses the same checked Node release.
+- **Still open:** Build-only Zod 3.24.4 parses repository-controlled rules.
+  Glean and App Services prebuilt dependency coverage remains incomplete.
+  [Apple 27.2](https://support.apple.com/en-us/149230) contains the current WebKit
+  fixes. [27.2.1](https://support.apple.com/en-us/149715) also fixes OS Brotli
+  CVE-2026-111497 and Bluetooth CVE-2026-113970.
+
+## Weekly review 7 December 2026
+
+The report-only scan checked 917 version/commit pins against OSV and paginated
+347 reviewed and 6,057 unreviewed changed GitHub advisories. Local source,
+package-cache hashes and embedded binary strings were inspected.
+
+- Critical 9.1 [CVE-2026-144304 / GHSA-6q48-6c7w-9gw2](https://github.com/advisories/GHSA-6q48-6c7w-9gw2)
+  is fixed in the three Python certifi locks with 2026.10.18. Wheel and source
+  artifacts matched PyPI SHA-256 values; the wheel CA bundle contains no emSign
+  certificates. These dependencies serve Python tests and inherited CI.
+- Moderate, unscored [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
+  is mitigated at the Swift pairing entry point by the 30 November change.
+  Its regression input now contains 10,000 nested blob schemes.
+  App Services still embeds url 2.5.4; a full library fix needs 2.5.9 or later.
+- DOMPurify 3.4.17 matches CVE-2026-144292 and CVE-2026-140391, fixed in 3.5.0
+  and 3.4.18. Inspected Reader/Summarizer callers omit SAFE_FOR_TEMPLATES and
+  template compilation. The advisory trigger is absent from those paths.
+- Build-only cross-spawn 7.0.6 matches CVE-2026-137197/137198/137199, fixed in
+  7.1.1 collectively. Their cmd.exe paths are inactive on current macOS/Linux builds.
+  Build-only Terser 5.51.2 matches CVE-2026-140012, fixed in 5.51.3; production
+  webpack does not generate the source maps needed for the disclosure.
+- Build-only Zod 3.24.4 remains a match for GHSA-mrhx-c7xc-m3w5 with
+  repository-controlled input. Glean anyhow 1.0.95 and App Services anyhow 1.0.58
+  remain unverified for RUSTSEC-2026-0190. Other legacy Python test-tool matches
+  require reachability review. Full Glean/App Services binary SBOMs remain absent.
+- Mozilla lists no newer Firefox iOS advisory after 160. Apple still lists
+  iOS/iPadOS 27.2.1, observed on both default devices on 6 December.
+  Node announced another High-severity security release for 9 December.
+
+## Weekly review 14 December 2026
+
+- **Build-only, fixed in CI:** Both workflows pin [Node 24.24.0](https://nodejs.org/en/blog/release/v24.24.0/)
+  for the December release, including High CVE-2026-143941, CVE-2026-143942,
+  CVE-2026-143943 and CVE-2026-143948. Local device build used the available
+  Node 24.22.3 cache with pnpm 11.28.13 and offline dependencies.
+- **Build-only, removed:** [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+  (High 8.2) matched Zod 3.24.4. The YouTube compiler uses AGTree's public parser and
+  utilities subpaths, so the workspace omits AGTree 4.2.1's unused Zod dependency.
+  The frozen offline install and YouTube tests pass without Zod. All 13 generated
+  JavaScript files are byte-identical before and after removing it.
+- **Potentially affected:** Cached iOS App Services and Glean binaries contain
+  `serde_json` 1.0.142 and 1.0.138, respectively. These match unscored
+  [RUSTSEC-2026-0649](https://osv.dev/vulnerability/RUSTSEC-2026-0649),
+  [0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) and
+  [0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html). Version 1.0.157
+  covers all three. The local App Services `megazord_ios` ARM64 Cargo feature graph
+  omits `raw_value`, and the inspected App Services callers lack typed boolean-map
+  decoding. Cached binary features and reachability remain unverified. Build-only
+  Nimbus also embeds 1.0.142, and vendored Sentry CLI 1.73.0 embeds 1.0.78, which
+  matches 0650. Refresh the binaries from reproducible, versioned inputs.
+- The cmark and App Services SQLite source/artifact hashes still verify. The old
+  `sprintf-js` patch stays retired after the advisory withdrawal. Mozilla lists no
+  Firefox iOS security release newer than 160. Apple lists iOS/iPadOS 27.2.1 as
+  current. WebKit comes from the device OS.
+
+## Firefox iOS 162.1 update, 15 December 2026
+
+- Mozilla's released [Firefox iOS 162.1](https://github.com/mozilla-mobile/firefox-ios/releases)
+  is pinned at `336c73ae4e14582f94a6bfad5203dab19a62a14c`. The fork retains the
+  Firefox Account pairing URL guard and the reviewed Down cmark backports.
+- DOMPurify moves to 3.5.1 for [GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j)
+  and [GHSA-qm7q-q8h9-jg8q](https://github.com/advisories/GHSA-qm7q-q8h9-jg8q).
+  The build graph pins cross-spawn 7.1.1 and Terser 5.51.3 for
+  [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f) and
+  [GHSA-6jpm-p5cq-9q44](https://github.com/advisories/GHSA-6jpm-p5cq-9q44).
+  Node 24.24.0 and pnpm 11.28.13 were used locally.
+- Mozilla's checksum-verified App Services `164.0.20261203050238` binary still
+  embeds SQLite 3.50.2. Its iOS device and simulator slices are now accepted by
+  exact original hashes before the reviewed SQLite 3.54.1 replacement is applied.
+  Cached patched slices require the App Services 164 artifact checksum in SwiftPM
+  metadata. The Firefox application and simulator slices are covered.
+- The App Services 164 and Glean 71 device binaries still embed `serde_json`
+  1.0.142 and 1.0.150, respectively. Advisory feature use and reachability remain
+  unverified for the complete binaries. Glean's device binary now embeds `anyhow`
+  1.0.103. No first-party Swift caller of the affected `CryptoExtras` VOPRF or
+  scrypt APIs was found.
+- Apple shipped WebKit security fixes in [iOS and iPadOS 27.3](https://support.apple.com/en-us/150141).
+  Those fixes are supplied by the device OS.
+- Native GitHub CI uses the reviewed `build-deps-2026-12-16` dependency snapshot
+  matching the 162.1 Swift pins, Nimbus generator `164.20261203050238`, and SwiftLint.
+
+## App Services SQLite FTS5 backports, 18 December 2026
+
+Two FTS5 heap buffer overflows affecting SQLite through `3.55.0` (the latest
+sqlite.org release, with no tarball containing the fixes yet) were disclosed on
+17 December 2026:
+
+| Finding | Component | Classification |
+| --- | --- | --- |
+| [CVE-2026-154739](https://nvd.nist.gov/vuln/detail/CVE-2026-154739) (High, CVSS 4.0 8.5, `CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N`; CVSS 3.1 7.8) | SQLite `3.54.1` with `SQLITE_ENABLE_FTS5` in App Services `164.0.20261203050238` | Fixed in fork: backport of upstream [2f98790](https://github.com/sqlite/sqlite/commit/2f98790dd224128726c92a5771334d50fbab5f3a) (`bbbd431a20`). Clamps FTS5 `pgsz` to `0xFFFF - FTS5_DATA_PADDING` and zero-pads `NEAR` phrase position lists. |
+| [CVE-2026-154740](https://nvd.nist.gov/vuln/detail/CVE-2026-154740) (High, CVSS 4.0 8.5, `CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N`; CVSS 3.1 7.8) | SQLite `3.54.1` with `SQLITE_ENABLE_FTS5` in App Services `164.0.20261203050238` (`fts5MergePrefixLists()` on prefix `MATCH` queries) | Fixed in fork: backport of upstream [2e21a28](https://github.com/sqlite/sqlite/commit/2e21a28e8d6f579abceae3e995797a866e83356e) (`89c3edfb3a`). Stops `sqlite3Fts5PoslistNext64` on trailing column markers (`i>n`) and clears `p->bDelete` on hash scan advance. |
+| Same FTS5 CVEs | Glean 71 dynamic framework, separate SQLite copy | Unfixed opaque binary, not reachable: Glean issues no FTS5 SQL. |
+
+`scripts/prepare-appservices-sqlite.py` applies `patches/sqlite/CVE-2026-154739.patch`
+and `patches/sqlite/CVE-2026-154740.patch` to the verified `3.54.1` amalgamation,
+stamps `SQLITE_SOURCE_ID` with `+fts5-20261217`, verifies exact patched file
+SHA-256 hashes before compilation, and upgrades both original `3.50.2` and
+superseded unpatched `3.54.1` slices while checking the exact `NON_SQLITE_DIGESTS`.
+AddressSanitizer runs against the `3.54.1` amalgamation crash on both
+reproducers before patching and exit cleanly after applying both patches.
+Lower-severity SQLite FTS5 advisories ([CVE-2026-154741](https://nvd.nist.gov/vuln/detail/CVE-2026-154741),
+[CVE-2026-154742](https://nvd.nist.gov/vuln/detail/CVE-2026-154742), and
+[CVE-2026-152923](https://nvd.nist.gov/vuln/detail/CVE-2026-152923), CVSS 4.0 4.8)
+and Gecko-only [MFSA 2026-142 / CVE-2026-151049](https://www.mozilla.org/en-US/security/advisories/mfsa2026-142/)
+do not apply or stay below the build threshold. Retire these SQLite FTS5 patches
+once sqlite.org releases a fixed version above `3.55.0` and Application Services
+bundles it.
+
+## Weekly review 21 December 2026
+
+- DOMPurify 3.5.2 contains the fix for [CVE-2026-155438](https://github.com/advisories/GHSA-mqg5-6mgp-fw4h)
+  (High 7.6). Reader and Summarizer use `WHOLE_DOCUMENT` and omit the affected
+  `SAFE_FOR_TEMPLATES` mode. The release-age exception is scoped to this exact
+  security release.
+- Build-only semver 6.3.2 fixes [CVE-2026-137201](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+  (Moderate 6.2) in Babel's dependency graph. The inspected ranges come from
+  local build configuration and plugins.
+- The prepared App Services 164 device binary must contain the SQLite
+  `+fts5-20261217` source ID for CVE-2026-154739 and CVE-2026-154740. The
+  prior BilbyBrowser TestFlight build predates that backport.
+- The two default devices were on 27.2.1 at scan time. Apple's
+  [iOS/iPadOS 27.3 update](https://support.apple.com/en-us/150141) supplies the
+  WebKit fixes. Glean's separate SQLite copy and prebuilt Rust coverage gaps
+  remain as documented below.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256
@@ -187,8 +329,7 @@ Re-review patches and hashes when updating Down; do not bypass a hash failure.
 
 ## Remaining findings and coverage gaps
 
-- Glean 69.0.0's source graph contains `idna` 0.3.0 through
-  rkv 0.20.0 → url 2.3.1
+- Glean 71's source graph still contains `idna` 0.3.0 through `rkv` → `url` 2.3.1
   ([CVE-2024-12224](https://rustsec.org/advisories/RUSTSEC-2024-0421.html), Moderate;
   recommend idna ≥1.0.3 / url ≥2.5.4). The inspected
   [rkv helper](https://github.com/mozilla/rkv/blob/v0.20.0/src/helpers.rs)
@@ -196,27 +337,24 @@ Re-review patches and hashes when updating Down; do not bypass a hash failure.
   that branch is inactive on iOS and performs no network-origin privilege check.
   The CVE trigger is absent from this inspected iOS path. This is a scoped
   reachability conclusion, not a whole-binary safety claim.
-- The cached iOS-arm64 Glean binary independently embeds `anyhow-1.0.95` source
-  paths and anyhow symbols. Informational
-  [RUSTSEC-2026-0190](https://rustsec.org/advisories/RUSTSEC-2026-0190.html) is fixed
-  in 1.0.103 and requires context plus mutable downcasting. The inspected
-  [UniFFI 0.31 converter](https://github.com/mozilla/uniffi-rs/blob/v0.31.0/uniffi_core/src/ffi_converter_impls.rs)
-  uses owned `downcast`, not `downcast_mut`; the vulnerable trigger across the
-  complete binary remains unverified. The binary was not patched. A reproducible
-  rebuild requires matching Glean 69 Rust source/Cargo.lock, fixed anyhow source,
-  iOS Rust targets and complete offline crate/parser inputs, absent locally.
-  Unmaintained bincode and other opaque transitive versions remain coverage gaps.
-- Mozilla Application Services 158.0.20260911050252 contains Rust/NSS/NSPR
+- The cached iOS Glean 71 device binary now embeds `anyhow` 1.0.103 (which fixes
+  informational [RUSTSEC-2026-0190](https://rustsec.org/advisories/RUSTSEC-2026-0190.html))
+  and `serde_json` 1.0.150 (fixed in 1.0.157 for
+  [RUSTSEC-2026-0649](https://osv.dev/vulnerability/RUSTSEC-2026-0649),
+  [0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), and
+  [0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html)). Advisory feature
+  reachability across the complete prebuilt binary remains unverified. Unmaintained
+  `bincode` and other opaque transitive versions remain coverage gaps.
+- Mozilla Application Services `164.0.20261203050238` contains Rust/NSS/NSPR
   components without a binary-specific version/feature SBOM; only its SQLite object
-  is replaced (see above). Its source `Cargo.lock` pins `zip` 2.3.0, matching
-  [CVE-2026-115905](https://github.com/advisories/GHSA-m665-v7pm-7grj) and related
-  advisories, but `zip` is not in the `megazord_ios` runtime graph.
+  is replaced with patched `3.54.1+fts5-20261217` (see above). Its binary embeds
+  `serde_json` 1.0.142, and Glean 71 keeps its own SQLite copy outside `MozillaRustComponents`.
 - Nested Glean locks and GCDWebServer pins differ across projects. Vendored code,
   Sentry CLI 1.73.0 transitives, and separately vendored BoringSSL remain partly
   unverified. Fuzi's system libxml2 and WKWebView/WebKit depend on device OS updates.
-- Native CI requires a regenerated, reviewed michft dependency snapshot matching
-  the new Swift pins. Publishing the private local cache contents as a public
-  release asset remains a separate action; an old snapshot must not be accepted.
+- Native CI uses the reviewed `build-deps-2026-12-16` snapshot pinned in
+  `ci/dependencies.json` and rejects mismatched manifests, lockfiles, symlinks, or
+  artifact paths.
 
 Deployment evidence must identify the patched build and each device install/launch
 result; source fixes alone do not establish that installed apps received them. This PR does not establish the version currently installed on a
