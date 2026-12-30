@@ -298,6 +298,21 @@ bundles it.
   WebKit fixes. Glean's separate SQLite copy and prebuilt Rust coverage gaps
   remain as documented below.
 
+## Weekly review 28–30 December 2026
+
+App Services 164 now uses [SQLite 3.55.0](https://sqlite.org/releaselog/3_55_0.html)
+for [CVE-2026-159452](https://github.com/advisories/GHSA-phgp-jprc-6x53)
+(High, CVSS 4.0 8.5). The release adds a bounds check for column-filtered
+FTS5 queries. The inspected iOS Suggest caller omits the alternative matching
+strategy. No path to a malformed index or attacker-written shadow table was
+confirmed. The update also covers the December SQLite fixes released in 3.55.0.
+
+Keep the CVE-2026-154739 and CVE-2026-154740 backports and the previous
+`SQLITE_MAX_MMAP_SIZE=0x7fff0000` limit. Preparation upgrades original and
+previously prepared 3.54.1 slices. Glean 71 still embeds SQLite 3.50.2 with
+FTS5 enabled. No Glean FTS5 caller was found. Its prebuilt dependencies and
+feature coverage remain incomplete.
+
 ## cmark backports
 
 `scripts/prepare-down-security.py` checks the exact Down Git revision and SHA-256
@@ -347,7 +362,7 @@ Re-review patches and hashes when updating Down; do not bypass a hash failure.
   `bincode` and other opaque transitive versions remain coverage gaps.
 - Mozilla Application Services `164.0.20261203050238` contains Rust/NSS/NSPR
   components without a binary-specific version/feature SBOM; only its SQLite object
-  is replaced with patched `3.54.1+fts5-20261217` (see above). Its binary embeds
+  is replaced with patched `3.55.0+fts5-20261217` (see above). Its binary embeds
   `serde_json` 1.0.142, and Glean 71 keeps its own SQLite copy outside `MozillaRustComponents`.
 - Nested Glean locks and GCDWebServer pins differ across projects. Vendored code,
   Sentry CLI 1.73.0 transitives, and separately vendored BoringSSL remain partly

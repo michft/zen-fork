@@ -140,8 +140,8 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
         self.assertEqual(hashlib.sha3_256(data).hexdigest(), self.helper.SOURCE_SHA3_256)
         with zipfile.ZipFile(self.helper.SOURCE) as archive:
             header = archive.read(f"{self.helper.SOURCE_DIRECTORY}/sqlite3.h")
-        self.assertIn(b'#define SQLITE_VERSION        "3.54.1"', header)
-        self.assertIn(self.helper.PRIOR_PATCHED_SOURCE_ID, header)
+        self.assertIn(b'#define SQLITE_VERSION        "3.55.0"', header)
+        self.assertIn(self.helper.RELEASE_SOURCE_ID, header)
         stage = self.root / "unpacked"
         stage.mkdir()
         source = self.helper.unpack_source(stage)
@@ -260,7 +260,7 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
             self.helper.apply(self.root)
 
     def test_superseded_sqlite_libraries_rebuild_and_reject_tampered(self):
-        self.write_patched(source_id=self.helper.PRIOR_PATCHED_SOURCE_ID)
+        self.write_patched(source_id=self.helper.PREVIOUS_SOURCE_ID + b"+fts5-20261217")
         for name, (_, _, digest) in self.helper.SLICES.items():
             actual_state = self.helper.state(self.binaries[name], digest, self.helper.NON_SQLITE_DIGESTS[name])
             self.assertEqual(actual_state, "superseded")
@@ -270,7 +270,7 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
         unpack.assert_called_once()
         self.assertEqual(rebuild.call_count, len(self.binaries))
 
-        self.write_patched(extra_other=b"tampered", source_id=self.helper.PRIOR_PATCHED_SOURCE_ID)
+        self.write_patched(extra_other=b"tampered", source_id=self.helper.PREVIOUS_SOURCE_ID)
         before = self.contents()
         with self.assertRaisesRegex(ValueError, "review the SQLite replacement"):
             self.helper.apply(self.root)
@@ -360,6 +360,8 @@ int main(int argc, char **argv) {
     " (2, 'caf\xC3\xA9 menu', 'Caf\xC3\xA9'), (3, 'run-club', 'Clubs');"
     "DELETE FROM amp_fts WHERE rowid = 1;"
     "SELECT group_concat(rowid) FROM (SELECT rowid FROM amp_fts WHERE amp_fts MATCH 'run* OR cafe' ORDER BY rowid);"
+    "SELECT rowid FROM amp_fts WHERE amp_fts MATCH 'title: cafe';"
+    "SELECT count(*) FROM amp_fts WHERE amp_fts MATCH 'title: menu';"
     "CREATE VIRTUAL TABLE ft_near USING fts5(body, tokenize=ascii);"
     "INSERT INTO ft_near(ft_near, rank) VALUES('pgsz', 65536);"
     "INSERT INTO ft_near(rowid, body) VALUES"
@@ -397,9 +399,7 @@ int main(int argc, char **argv) {
         result = self.sqlite(source, program, str(sql_file))
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.strip().splitlines()
-        self.assertEqual(lines[:3], ["56", "2,3", "3.54.1"])
-        self.assertEqual(lines[3], self.helper.NEW_SOURCE_ID.decode())
-        self.assertEqual(lines[4:], ["219"])
+        self.assertEqual(lines, ["56", "2,3", "2", "0", "3.55.0", self.helper.NEW_SOURCE_ID.decode(), "219"])
         self.assertNotIn("AddressSanitizer", result.stderr)
 
     @unittest.skipUnless(CACHE.is_dir(), "restore the App Services dependency cache")

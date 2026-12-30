@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Upgrade App Services SQLite to 3.55.0 for CVE-2026-159452 and retain both December FTS5 backports.
 - Share one YouTube fetch wrapper per matching frame while keeping player and prefetch filters separate.
 - Run PR tests and the JS build on Ubuntu. Move WebKit, native dependency tests and the unsigned universal archive to `./scripts/check-fork.sh --native` on a Mac.
 - Use the blue Firefox developer icon for Bilby Dev on iPhone and iPad, matching Release and TestFlight.
