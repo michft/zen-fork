@@ -20,15 +20,19 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "patches/sqlite/sqlite-amalgamation-3550000.zip"
 SOURCE_SHA3_256 = "d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214"
 PATCH_DIRECTORY = ROOT / "patches/sqlite"
-PATCHES = ("CVE-2026-154739.patch", "CVE-2026-154740.patch")
+PATCHES = (
+    "CVE-2026-154739.patch", "CVE-2026-154740.patch", "CVE-2026-161338.patch", "CVE-2026-161339.patch",
+    "CVE-2026-162305.patch", "CVE-2026-162306.patch", "CVE-2026-162307.patch", "CVE-2026-162312.patch",
+)
 SOURCE_DIRECTORY = "sqlite-amalgamation-3550000"
 OLD_SOURCE_ID = b"2025-06-28 14:00:48 2af157d77fb1304a74176eaee7fbc7c7e932d946bf25325e9c26c91db19e3079"
 RELEASE_SOURCE_ID = b"2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
 PREVIOUS_SOURCE_ID = b"2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
-NEW_SOURCE_ID = RELEASE_SOURCE_ID + b"+fts5-20261217"
+PREVIOUS_BACKPORT_ID = RELEASE_SOURCE_ID + b"+fts5-20261217"
+NEW_SOURCE_ID = RELEASE_SOURCE_ID + b"+security-20261231"
 PATCHED_SOURCE_HASHES = {
-    "sqlite3.c": "bf4b670c84735983087f7e47a32a3128afc3215d4bd5a126bf50f2dd3054c6c7",
-    "sqlite3.h": "79bf6580b6077065ff98258aea19b4e50872dd89461223da6ddcfd74e878a38e",
+    "sqlite3.c": "fae4732678991b74aadcd83d51d231b7d765fdd5d9fac643b3c33460c225d413",
+    "sqlite3.h": "e4451fab4cd4f6e328e92d793fa3f68b79d1406155b9d8661cc05a0c01f78153",
 }
 XCFRAMEWORK = Path(".build/SourcePackages/artifacts/mozillarustcomponents/MozillaRustComponents/"
                    "MozillaRustComponents.xcframework")
@@ -204,11 +208,16 @@ def _non_sqlite_digest_and_sqlite_members(data):
     return archive_digest.hexdigest(), sqlite_members
 
 
+def _has_previous_source(payload):
+    return PREVIOUS_SOURCE_ID in payload or PREVIOUS_BACKPORT_ID + b"\x00" in payload
+
+
 def _is_patched_sqlite_member(payload):
     return (
         payload.startswith(b"\xcf\xfa\xed\xfe")
         and OLD_SOURCE_ID not in payload
-        and NEW_SOURCE_ID in payload
+        and not _has_previous_source(payload)
+        and NEW_SOURCE_ID + b"\x00" in payload
         and options(payload) == PATCHED_OPTIONS
     )
 
@@ -217,7 +226,7 @@ def _is_superseded_sqlite_member(payload):
     return (
         payload.startswith(b"\xcf\xfa\xed\xfe")
         and OLD_SOURCE_ID not in payload
-        and PREVIOUS_SOURCE_ID in payload
+        and _has_previous_source(payload)
         and NEW_SOURCE_ID not in payload
         and options(payload) == PATCHED_OPTIONS
     )
@@ -244,12 +253,12 @@ def state(path, original, non_sqlite_digest=None):
 def _expected_rebuild_options(old_data):
     is_original = (
         OLD_SOURCE_ID in old_data
-        and PREVIOUS_SOURCE_ID not in old_data
+        and not _has_previous_source(old_data)
         and NEW_SOURCE_ID not in old_data
     )
     is_superseded = (
         OLD_SOURCE_ID not in old_data
-        and PREVIOUS_SOURCE_ID in old_data
+        and _has_previous_source(old_data)
         and NEW_SOURCE_ID not in old_data
     )
     if is_original:
@@ -400,8 +409,8 @@ def main(argv=None):
     except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"App Services SQLite preparation failed: {error}", file=sys.stderr)
         return 1
-    print("App Services SQLite 3.55.0 (FTS5 backports) rebuilt." if changed
-          else "App Services SQLite 3.55.0 (FTS5 backports) already verified.")
+    print("App Services SQLite 3.55.0 (security backports) rebuilt." if changed
+          else "App Services SQLite 3.55.0 (security backports) already verified.")
     return 0
 
 
