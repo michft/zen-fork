@@ -63,7 +63,7 @@ with the new name/hash. Cache archives stay outside tracked source. Restoration
 requires Python 3.12+ and empty cache destinations.
 
 Restoration and app-only project preparation apply the tracked Down/cmark security
-backports and App Services SQLite 3.54.1 replacement before compilation. Unexpected
+backports and App Services SQLite 3.55.0 security backports before compilation. Unexpected
 dependency revisions, artifact metadata, or source hashes stop preparation. When
 building the original Xcode project directly, run
 `python3 scripts/prepare-down-security.py` and
