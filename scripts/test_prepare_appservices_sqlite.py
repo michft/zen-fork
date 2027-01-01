@@ -259,6 +259,20 @@ class AppServicesSQLitePreparationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.helper.apply(self.root)
 
+    def test_previous_355_backports_require_rebuild(self):
+        previous = self.helper.RELEASE_SOURCE_ID + b"+fts5-20261217"
+        self.write_patched(source_id=previous)
+        for name, (_, _, digest) in self.helper.SLICES.items():
+            binary = self.binaries[name]
+            self.assertEqual(self.helper.state(binary, digest, self.helper.NON_SQLITE_DIGESTS[name]), "superseded")
+            self.assertEqual(self.helper._expected_rebuild_options(binary.read_bytes()), self.helper.PATCHED_OPTIONS)
+
+    def test_unknown_backport_suffix_is_rejected(self):
+        for marker in (self.helper.PREVIOUS_BACKPORT_ID, self.helper.NEW_SOURCE_ID):
+            self.write_patched(source_id=marker + b"-unknown")
+            with self.assertRaisesRegex(ValueError, "review the SQLite replacement"):
+                self.helper.apply(self.root)
+
     def test_superseded_sqlite_libraries_rebuild_and_reject_tampered(self):
         self.write_patched(source_id=self.helper.PREVIOUS_SOURCE_ID + b"+fts5-20261217")
         for name, (_, _, digest) in self.helper.SLICES.items():
@@ -374,6 +388,28 @@ int main(int argc, char **argv) {
     "      || CAST(x'81' AS TEXT) || printf('%.64c','e'));"
     "SELECT rowid FROM ft_near('NEAR(aa aa, 2147483600)') LIMIT 1;"
     "INSERT INTO ft_near(ft_near) VALUES('integrity-check');"
+    "CREATE VIRTUAL TABLE docs USING fts5(body);"
+    "BEGIN;"
+    "INSERT INTO docs VALUES('red fox');"
+    "SAVEPOINT edit;"
+    "INSERT INTO docs VALUES('red bird');"
+    "ROLLBACK TO edit;"
+    "RELEASE edit;"
+    "COMMIT;"
+    "SELECT highlight(docs,0,'[',']') FROM docs('red') ORDER BY rank;"
+    "CREATE VIRTUAL TABLE words USING fts5vocab(docs,row);"
+    "SELECT group_concat(term) FROM (SELECT term FROM words ORDER BY term);"
+    "SELECT typeof(docs) FROM docs('*id');"
+    "CREATE VIRTUAL TABLE boxes USING rtree(id,x1,x2,+label);"
+    "INSERT INTO boxes VALUES(1,0,4,'park');"
+    "SELECT label FROM boxes WHERE x1<=1 AND x2>=1;"
+    "CREATE VIRTUAL TABLE history USING fts4(title);"
+    "INSERT INTO history VALUES('red fox');"
+    "INSERT INTO history VALUES('red bird');"
+    "INSERT INTO history(history) VALUES('merge=8,2');"
+    "SELECT count(*) FROM history WHERE title MATCH 'red';"
+    "WITH paths(k) AS (SELECT printf('%0300d',1) UNION ALL SELECT 'short')"
+    " SELECT value FROM paths,json_each(json_object(k,7),'$.'||k);"
     "SELECT sqlite_version();"
     "SELECT sqlite_source_id();", row, 0, &error);
   if (rc != SQLITE_OK) { fprintf(stderr, "%s\n", error); return 1; }
@@ -399,7 +435,10 @@ int main(int argc, char **argv) {
         result = self.sqlite(source, program, str(sql_file))
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.strip().splitlines()
-        self.assertEqual(lines, ["56", "2,3", "2", "0", "3.55.0", self.helper.NEW_SOURCE_ID.decode(), "219"])
+        self.assertEqual(lines, [
+            "56", "2,3", "2", "0", "[red] fox", "fox,red", "null", "park", "2", "7", "7",
+            "3.55.0", self.helper.NEW_SOURCE_ID.decode(), "219",
+        ])
         self.assertNotIn("AddressSanitizer", result.stderr)
 
     @unittest.skipUnless(CACHE.is_dir(), "restore the App Services dependency cache")
